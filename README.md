@@ -15,7 +15,7 @@ See [docs/AUDIT.md](docs/AUDIT.md) for the audit of the legacy app and the full 
 | Chat / Discussion | One record per message or post, one key per vote, server timestamps, realtime listeners instead of polling, bounded queries. Rules make records immutable; only the author or a moderator can delete. Email verification is required. |
 | To-dos / streak | Private to the owner (admins can't read them either). Streak increments use a transaction. The heatmap uses the **local** day (fixes the legacy IST off-by-one). The timer runs on wall-clock time (fixes drift in background tabs). |
 | Security hardening | No `innerHTML` with user data (fixes the legacy XSS). CSP and security headers on Hosting. No passwords stored by the app. No silent local-storage fallback. |
-| Not yet built | Anonymous counselling, senior portal, academic spaces, weekly goals, ML. See the plan in `docs/AUDIT.md`. |
+| Not yet built | Senior portal, academic spaces, weekly goals, ML. See the plan in `docs/AUDIT.md`. |
 
 ## What's in Milestone 2
 
@@ -29,6 +29,17 @@ See [docs/AUDIT.md](docs/AUDIT.md) for the audit of the legacy app and the full 
 | Rate limiting | One message, post or report per user every 5 seconds, enforced by the rules through `rateLimit/{uid}`. The app tells the user how long to wait. |
 | Confirmations | Every moderator action and every delete asks for confirmation in a dialog. Hide, delete and restrictions ask for a reason, which goes into the log. |
 | Review fixes | Dependencies updated (Firebase 12, Vite 8, Vitest 4, firebase-tools 15). Source maps are no longer published with the site. GitHub Actions runs the unit tests, rules tests and build on every push and pull request. |
+
+## What's in Milestone 3: anonymous counselling
+
+| Area | Status |
+|---|---|
+| Requests | In the **Support** tab, a student describes what's on their mind (and optionally a preferred time). They get a random pseudonym such as "Calm Heron 42". |
+| Anonymity | The link from a conversation to the student is stored in `counselling/owners/{sid}`, which only that student can read. Counselors see the pseudonym only, unless the student presses **Share my name**. Moderators and admins can't read counselling data at all. |
+| Counselors | Users with the `counselor` role see the queue, **Take request** (first come), chat with the student, and set their availability and hours, which students see. |
+| Ending | Either side can end a conversation. Ended conversations are read-only. |
+| Safeguarding | An always-visible **Need help right now?** panel lists 112 and Tele-MANAS (14416). Either side can flag **urgent help**, which shows the panel inside the conversation. Set `VITE_CAMPUS_HELP` to add your college's own contact. |
+| Before launch | Agree a safeguarding procedure with your counselling staff: what a counselor does when a student is at risk, and who they contact. The app can't identify an anonymous student, by design. |
 
 ## Project layout
 
@@ -170,6 +181,12 @@ reports/{id}                   { by, kind: chat|post, targetId, targetUid, text,
 auditLog/{id}                  { by, at, action, target, note? }           moderator read; append-only
 userData/{uid}/todos/{id}      { text≤500, done, createdAt }               owner only
 userData/{uid}/streak/{YYYY-MM-DD}  integer 0–100                          owner only
+userData/{uid}/counselling/{sid}    true (index of my conversations)       owner only
+counselling/owners/{sid}       uid                                         that student only
+counselling/sessions/{sid}     { alias, topic, preferredTime?, status: open|active|closed, createdAt,
+                                 counselorUid?, counselorName?, urgent?, sharedName? }   owner + assigned counselor; counselors list
+counselling/messages/{sid}/{id}  { from: student|counselor, text≤2000, createdAt }       owner + assigned counselor
+counselling/availability/{uid}   { displayName, available, note?, updatedAt }           counselor writes own; verified users read
 ```
 
 Known limitations, planned for later milestones:
@@ -202,3 +219,4 @@ Known limitations, planned for later milestones:
 11. As a student, report a post from its ⋯ menu. As a moderator, the Moderation tab shows a count; hide it from the report. The report closes and the Audit log shows both entries.
 12. Send two chat messages quickly. The second one asks you to wait.
 13. As an admin, open Users and roles and make someone a moderator. After they reload, they see the Moderation tab but not the admin views.
+14. As a student, open Support and request a counselor. As a `counselor` (set the role in Users and roles), take the request and reply. The student sees the counselor's name; the counselor sees only the pseudonym until the student shares their name.

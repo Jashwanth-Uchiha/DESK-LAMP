@@ -294,6 +294,112 @@
         }
       }
     },
+    "counselling": {
+      "owners": {
+        "$sid": {
+          ".read": "auth != null && data.val() === auth.uid",
+          ".write": "auth != null && !data.exists() && newData.val() === auth.uid"
+        }
+      },
+      "availability": {
+        ".read": "auth != null && auth.token.email_verified === true",
+        "$uid": {
+          ".write": "auth != null && auth.uid === $uid && root.child('roles').child(auth.uid).val() === 'counselor'",
+          ".validate": "newData.hasChildren(['displayName', 'available', 'updatedAt'])",
+          "displayName": {
+            ".validate": "newData.val() === root.child('publicProfiles').child($uid).child('displayName').val()"
+          },
+          "available": {
+            ".validate": "newData.isBoolean()"
+          },
+          "note": {
+            ".validate": "newData.isString() && newData.val().length <= 200"
+          },
+          "updatedAt": {
+            ".validate": "newData.val() === now"
+          },
+          "$other": {
+            ".validate": false
+          }
+        }
+      },
+      "sessions": {
+        ".read": "auth != null && auth.token.email_verified === true && root.child('roles').child(auth.uid).val() === 'counselor' && query.orderByChild === 'createdAt' && query.limitToLast <= 200",
+        ".indexOn": [
+          "createdAt"
+        ],
+        "$sid": {
+          ".read": "auth != null && (root.child('counselling').child('owners').child($sid).val() === auth.uid || data.child('counselorUid').val() === auth.uid)",
+          ".write": "auth != null && auth.token.email_verified === true && !data.exists() && newData.parent().parent().child('owners').child($sid).val() === auth.uid && newData.parent().parent().parent().child('rateLimit').child(auth.uid).val() === now",
+          ".validate": "newData.hasChildren(['alias', 'topic', 'status', 'createdAt'])",
+          "alias": {
+            ".validate": "(data.exists() && newData.val() === data.val()) || (!data.exists() && newData.isString() && newData.val().length >= 1 && newData.val().length <= 40)"
+          },
+          "topic": {
+            ".validate": "(data.exists() && newData.val() === data.val()) || (!data.exists() && newData.isString() && newData.val().length >= 1 && newData.val().length <= 500)"
+          },
+          "preferredTime": {
+            ".validate": "(data.exists() && newData.val() === data.val()) || (!data.exists() && newData.isString() && newData.val().length <= 100)"
+          },
+          "createdAt": {
+            ".validate": "(data.exists() && newData.val() === data.val()) || (!data.exists() && newData.val() === now)"
+          },
+          "status": {
+            ".write": "auth != null && data.parent().exists() && data.val() !== 'closed' && (root.child('counselling').child('owners').child($sid).val() === auth.uid || data.parent().child('counselorUid').val() === auth.uid || (root.child('roles').child(auth.uid).val() === 'counselor' && !data.parent().child('counselorUid').exists()))",
+            ".validate": "newData.isString() && ((!data.exists() && newData.val() === 'open') || (data.val() === 'open' && newData.val() === 'active' && newData.parent().child('counselorUid').val() === auth.uid) || (data.exists() && newData.val() === 'closed' && (root.child('counselling').child('owners').child($sid).val() === auth.uid || data.parent().child('counselorUid').val() === auth.uid)))"
+          },
+          "counselorUid": {
+            ".write": "auth != null && auth.token.email_verified === true && root.child('roles').child(auth.uid).val() === 'counselor' && !data.exists() && data.parent().exists()",
+            ".validate": "newData.val() === auth.uid && newData.parent().child('status').val() === 'active'"
+          },
+          "counselorName": {
+            ".write": "auth != null && root.child('roles').child(auth.uid).val() === 'counselor' && !data.exists() && data.parent().exists()",
+            ".validate": "newData.parent().child('counselorUid').val() === auth.uid && newData.val() === root.child('publicProfiles').child(auth.uid).child('displayName').val()"
+          },
+          "urgent": {
+            ".write": "auth != null && data.parent().exists() && (root.child('counselling').child('owners').child($sid).val() === auth.uid || data.parent().child('counselorUid').val() === auth.uid)",
+            ".validate": "newData.hasChildren(['by', 'at'])",
+            "by": {
+              ".validate": "newData.isString() && newData.val().matches(/^(student|counselor)$/)"
+            },
+            "at": {
+              ".validate": "newData.val() === now"
+            },
+            "$other": {
+              ".validate": false
+            }
+          },
+          "sharedName": {
+            ".write": "auth != null && data.parent().exists() && root.child('counselling').child('owners').child($sid).val() === auth.uid",
+            ".validate": "newData.val() === root.child('publicProfiles').child(auth.uid).child('displayName').val()"
+          },
+          "$other": {
+            ".validate": false
+          }
+        }
+      },
+      "messages": {
+        "$sid": {
+          ".read": "auth != null && (root.child('counselling').child('owners').child($sid).val() === auth.uid || root.child('counselling').child('sessions').child($sid).child('counselorUid').val() === auth.uid)",
+          "$mid": {
+            ".write": "auth != null && !data.exists() && root.child('counselling').child('sessions').child($sid).exists() && root.child('counselling').child('sessions').child($sid).child('status').val() !== 'closed' && ((root.child('counselling').child('owners').child($sid).val() === auth.uid && newData.child('from').val() === 'student') || (root.child('counselling').child('sessions').child($sid).child('counselorUid').val() === auth.uid && newData.child('from').val() === 'counselor'))",
+            ".validate": "newData.hasChildren(['from', 'text', 'createdAt'])",
+            "from": {
+              ".validate": "newData.isString() && newData.val().matches(/^(student|counselor)$/)"
+            },
+            "text": {
+              ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 2000"
+            },
+            "createdAt": {
+              ".validate": "newData.val() === now"
+            },
+            "$other": {
+              ".validate": false
+            }
+          }
+        }
+      }
+    },
     "userData": {
       "$uid": {
         ".read": "auth != null && auth.uid === $uid",
@@ -313,6 +419,11 @@
             "$other": {
               ".validate": false
             }
+          }
+        },
+        "counselling": {
+          "$sid": {
+            ".validate": "newData.val() === true && newData.parent().parent().parent().parent().child('counselling').child('owners').child($sid).val() === $uid"
           }
         },
         "streak": {
