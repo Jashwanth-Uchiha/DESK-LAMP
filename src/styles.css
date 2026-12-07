@@ -276,3 +276,11 @@ input[type=checkbox]{ accent-color:var(--amber); }
   #pomoTime{ font-size:3.2rem; }
   .postForm{ flex-direction:column; }
 }
+
+/* Moderation > Flagged (M7) */
+.flagTools{ display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin:8px 0; }
+.fileBtn{ cursor:pointer; display:inline-flex; align-items:center; }
+.fileBtn:focus-within{ outline:2px solid var(--amber); outline-offset:2px; }
+.scoreTag{ font-size:.7rem; border-radius:9px; padding:0 6px; margin-left:6px; background:var(--line); }
+.scoreTag.high{ background:var(--danger); color:#fff; }
+.modQuote.match{ opacity:.75; font-size:.85rem; }

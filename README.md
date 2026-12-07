@@ -88,6 +88,17 @@ counselling/owners/{sid}`, which only that student can read. Counselors see the 
 | Learning progress | Add subjects with a number of topics or units, and tick them off. Shown as progress bars. |
 | Opt-in sharing | "Share my weekly summary" publishes only your name, focus sessions, goals finished and streak to `sharedProgress/{uid}`; turning it off deletes it. Others who share appear in the **Study circle** table. Goal names and subjects stay private. |
 
+## What's in Milestone 7: spam and duplicate flagging
+
+Everything here **flags for a moderator**. Nothing is hidden, deleted or blocked automatically.
+
+| Area | Status |
+|---|---|
+| Flag when posting | When someone sends a chat message or post, the app scores it (links, spam phrases, mostly capitals, repeated words, phone number with promotion) and compares it with the recent feed. If it looks like spam or repeats an earlier message, a flag is written in the same write as the message. The message still posts. |
+| Flagged queue | **Moderation → Flagged**: score, reasons, the earlier copy for repeats, and actions: Looks fine, Hide, Delete, Mute author. Every decision is written with an audit-log entry (the rules require it). |
+| Scan recent | A moderator can scan the newest 200 messages and 200 posts from their own browser. This catches anything a modified app skipped at posting time. |
+| Spam model (optional) | `ml/` has a Python + scikit-learn model (TF-IDF + logistic regression) and near-duplicate detection. Run it on a database export; it writes `flags.json`, which a moderator imports with **Import model results**. See [ml/README.md](ml/README.md) for evaluation and limits. |
+
 ## Project layout
 
 ```
@@ -108,6 +119,7 @@ firebase.json           Rules, Hosting (+ CSP headers), emulator ports
 tests/unit/             Vitest unit tests (no emulator needed)
 tests/rules/            Security-rules tests against the Database emulator
 legacy/                 Original single-file app, for reference only
+ml/                     Optional spam model (Python + scikit-learn); flags for human review only
 docs/AUDIT.md           Audit, security findings, migration plan
 ```
 
@@ -151,7 +163,9 @@ npm run test:unit
 npm run test:rules
 ```
 
-`npm test` runs both. The rules tests start a Database emulator with `database.rules.json`, then check authentication, authorization, impersonation, privacy, moderation, validation, the "can't wipe the chat" cases, rate limiting, reports, the audit log and expiring restrictions.
+`npm test` runs both. The rules tests start a Database emulator with `database.rules.json`, then check authentication, authorization, impersonation, privacy, moderation, validation, the "can't wipe the chat" cases, rate limiting, reports, spam flags, the audit log and expiring restrictions.
+
+The optional spam model has its own tests: `pip install -r ml/requirements.txt`, then `python -m unittest discover -s ml`.
 
 ### Changing the security rules
 
@@ -225,6 +239,9 @@ posts/{id}                     { uid, name, text≤4000, createdAt, votes/{uid}:
   hidden = { by, at, logId }
 reports/{id}                   { by, kind: chat|post, targetId, targetUid, text, reason≤500, createdAt,
                                  resolution?: { by, at, outcome: dismissed|actioned, logId } }   moderator read
+autoFlags/{kind_targetId}      { kind: chat|post, targetId, targetUid, text, score 0–100, reasons, matchId?,
+                                 source: author|scan|model, by, createdAt,
+                                 resolution?: { by, at, outcome: dismissed|actioned, logId } }   moderator read
 auditLog/{id}                  { by, at, action, target, note? }           moderator read; append-only
 userData/{uid}/todos/{id}      { text≤500, done, createdAt }               owner only
 userData/{uid}/streak/{YYYY-MM-DD}  integer 0–100                          owner only
@@ -240,6 +257,7 @@ Known limitations, planned for later milestones:
 
 * **`hidden` hides content in the UI only.** RTDB rules can't filter individual children, so any verified user who queries the database can still read a hidden record. To actually remove content, a moderator deletes it (the report keeps a copy for the record).
 * **Some moderator actions are logged by the app, not required by the rules.** RTDB rules can't attach a log id to a delete, or to a role (stored as a plain string), so deletes, lifts, unhides and role changes rely on the app writing the log entry. A moderator using the database directly could skip it. Cloud Functions (Blaze plan) would close this.
+* **Spam flags at posting time come from the poster's own app.** A modified app can skip them, which is why moderators also have Scan recent and the offline model. Flags never block a post, so a false positive costs a moderator a click, not a student their message.
 * **Vote counts are computed in the browser** from the `votes` map. That's fine at class scale. At larger scale, move to Cloud Function counters.
 * **Roll numbers are first-come.** Someone could register another student's roll number before they do. An admin can delete the `rollIndex` entry. A verified roster import is planned.
 * **Remaining `npm audit` warnings** come from `@grpc/grpc-js`, which Firebase pulls in for Firestore on Node. Desk Lamp doesn't use Firestore and the browser bundle doesn't include it; the rest are in the firebase-tools CLI used for development only.
@@ -270,3 +288,4 @@ Known limitations, planned for later milestones:
 15. As a `senior`, share an experience. It shows "Waiting for approval". As a moderator, approve it under Moderation → Experiences. Students can now find it by search, save it and ask a question, which the senior answers.
 16. In Community, pick CSE · Year 2 and ask a doubt. As another user, answer it. The asker gets a 🔔 notification, opens it, and accepts the answer. Add a resource with an https link (a javascript: link is refused). As a senior, add an event; as a moderator, an announcement, which appears in the top bar. As a senior, turn on "Taking requests"; as a student, request mentoring; accept it as the senior.
 17. In Goals, add two goals and step them up; add a subject and tick a topic. Turn on sharing; another user sees you in the Study circle. Turn it off; you disappear.
+18. Post `FREE MONEY click here www.win.xyz bit.ly/a tinyurl.com/b` in Discussion, then post the same longer message twice in Chat. As a moderator, Moderation → Flagged shows both with reasons; "Looks fine" and "Hide" each close the flag and add an audit-log entry. Scan recent finds nothing new.

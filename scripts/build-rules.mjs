@@ -97,6 +97,10 @@ const keep = (expr) => `(data.exists() && newData.val() === data.val()) || (!dat
 const reportTarget = (id, tail) => `((newData.parent().child('kind').val() === 'post' && root.child('posts').child(${id})${tail})`
   + ` || (newData.parent().child('kind').val() === 'chat' && root.child('rooms').child('general').child('messages').child(${id})${tail}))`;
 
+/** Like reportTarget, but reads the root AFTER this write, so it also sees an item created in the same update. */
+const flagTarget = (id, tail) => `((newData.parent().child('kind').val() === 'post' && ${up(3)}.child('posts').child(${id})${tail})`
+  + ` || (newData.parent().child('kind').val() === 'chat' && ${up(3)}.child('rooms').child('general').child('messages').child(${id})${tail}))`;
+
 const rules = {
   '.read': false,
   '.write': false,
@@ -203,6 +207,41 @@ const rules = {
     },
   },
 
+  // Spam and duplicate flags (M7) for moderators to review. Nothing is hidden automatically.
+  // fid = kind + '_' + targetId, so the same item is flagged at most once.
+  autoFlags: {
+    '.read': `auth != null && ${IS_MOD}`,
+    '.indexOn': ['createdAt'],
+    $fid: {
+      // The author's own client flags its new item in the same (rate-limited) write that creates it;
+      // a moderator's client flags existing items from a scan or an imported model file.
+      '.write': `${VERIFIED} && !data.exists() && newData.exists() && newData.child('by').val() === auth.uid && (`
+        + `(newData.child('source').val() === 'author' && newData.child('targetUid').val() === auth.uid && ${CAN_POST} && ${rateOk(2)})`
+        + ` || (newData.child('source').val().matches(/^(scan|model)$/) && ${IS_MOD}))`,
+      '.validate': "newData.hasChildren(['kind', 'targetId', 'targetUid', 'text', 'score', 'reasons', 'source', 'by', 'createdAt']) && $fid === newData.child('kind').val() + '_' + newData.child('targetId').val()",
+      kind: { '.validate': keep('newData.isString() && newData.val().matches(/^(chat|post)$/)') },
+      targetId: { '.validate': keep(`newData.isString() && newData.val().matches(/^[-_A-Za-z0-9]{1,40}$/) && ${flagTarget('newData.val()', '.exists()')}`) },
+      targetUid: { '.validate': keep(`newData.isString() && ${flagTarget("newData.parent().child('targetId').val()", ".child('uid').val() === newData.val()")}`) },
+      text: { '.validate': keep(`newData.isString() && ${flagTarget("newData.parent().child('targetId').val()", ".child('text').val() === newData.val()")}`) },
+      score: { '.validate': keep('newData.isNumber() && newData.val() >= 0 && newData.val() <= 100') },
+      reasons: { '.validate': keep('newData.isString() && newData.val().length >= 1 && newData.val().length <= 200') },
+      matchId: { '.validate': keep('newData.isString() && newData.val().matches(/^[-_A-Za-z0-9]{1,40}$/)') },
+      source: { '.validate': keep("newData.isString() && newData.val().matches(/^(author|scan|model)$/)") },
+      by: { '.validate': keep('newData.val() === auth.uid') },
+      createdAt: { '.validate': keep('newData.val() === now') },
+      resolution: {
+        '.write': `${VERIFIED} && data.parent().exists() && !data.exists() && ${IS_MOD}`,
+        '.validate': "newData.hasChildren(['by', 'at', 'outcome', 'logId'])",
+        by: { '.validate': 'newData.val() === auth.uid' },
+        at: { '.validate': 'newData.val() === now' },
+        outcome: { '.validate': 'newData.isString() && newData.val().matches(/^(dismissed|actioned)$/)' },
+        logId: { '.validate': logOk(4, 'reviewFlag', "'autoFlags/' + $fid") },
+        $other: { '.validate': false },
+      },
+      $other: { '.validate': false },
+    },
+  },
+
   // Append-only log of moderator and admin actions
   auditLog: {
     '.read': `auth != null && ${IS_MOD}`,
@@ -212,7 +251,7 @@ const rules = {
       '.validate': "newData.hasChildren(['by', 'at', 'action', 'target'])",
       by: { '.validate': 'newData.val() === auth.uid' },
       at: { '.validate': 'newData.val() === now' },
-      action: { '.validate': 'newData.isString() && newData.val().matches(/^(hide|unhide|delete|suspend|unsuspend|mute|unmute|role|resolveReport|approve|reject)$/)' },
+      action: { '.validate': 'newData.isString() && newData.val().matches(/^(hide|unhide|delete|suspend|unsuspend|mute|unmute|role|resolveReport|approve|reject|reviewFlag)$/)' },
       target: { '.validate': 'newData.isString() && newData.val().length >= 1 && newData.val().length <= 200' },
       note: { '.validate': 'newData.isString() && newData.val().length <= 500' },
       $other: { '.validate': false },

@@ -210,6 +210,7 @@
     <section id="tab-mod" class="panel hidden" role="tabpanel">
       <div class="subtabs" role="tablist" aria-label="Moderation view">
         <button role="tab" aria-selected="true" data-modview="reports">Reports</button>
+        <button role="tab" aria-selected="false" data-modview="flags">Flagged <span class="countBadge" id="modFlagCount"></span></button>
         <button role="tab" aria-selected="false" data-modview="experiences">Experiences <span class="countBadge" id="modExpCount"></span></button>
         <button role="tab" aria-selected="false" data-modview="restrictions">Suspended and muted</button>
         <button role="tab" aria-selected="false" data-modview="log">Audit log</button>
@@ -221,6 +222,15 @@
       <div id="modView-reports" class="modView">
         <label class="check small"><input type="checkbox" id="modShowResolved"> Show resolved reports</label>
         <div id="modReports"></div>
+      </div>
+      <div id="modView-flags" class="modView hidden">
+        <p class="dim small">Messages and posts that look like spam or repeat something posted recently. Nothing here has been hidden: you decide. Flags come from the poster's app when they send, from "Scan recent", or from a spam-model results file (see <span class="mono">ml/README.md</span>).</p>
+        <div class="flagTools">
+          <button type="button" class="btn-ghost" id="modScan">Scan recent</button>
+          <label class="btn-ghost fileBtn">Import model results<input type="file" id="modImport" accept="application/json,.json" class="sr-only"></label>
+          <label class="check small"><input type="checkbox" id="modShowReviewed"> Show reviewed</label>
+        </div>
+        <div id="modFlags"></div>
       </div>
       <div id="modView-experiences" class="modView hidden">
         <p class="dim small">Senior experiences waiting for approval. Check they don't name or shame other people, and contain no private information.</p>

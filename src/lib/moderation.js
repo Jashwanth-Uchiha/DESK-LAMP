@@ -6,13 +6,13 @@
 export const RATE_LIMIT_MS = 5000;
 
 export const ACTIONS = Object.freeze([
-  'hide', 'unhide', 'delete', 'suspend', 'unsuspend', 'mute', 'unmute', 'role', 'resolveReport', 'approve', 'reject',
+  'hide', 'unhide', 'delete', 'suspend', 'unsuspend', 'mute', 'unmute', 'role', 'resolveReport', 'approve', 'reject', 'reviewFlag',
 ]);
 
 export const ACTION_LABELS = Object.freeze({
   hide: 'Hid', unhide: 'Unhid', delete: 'Deleted', suspend: 'Suspended', unsuspend: 'Lifted suspension of',
   mute: 'Muted', unmute: 'Unmuted', role: 'Changed role of', resolveReport: 'Resolved',
-  approve: 'Approved', reject: 'Rejected',
+  approve: 'Approved', reject: 'Rejected', reviewFlag: 'Reviewed flag',
 });
 
 /** Durations offered when restricting someone. `null` ms = until lifted by hand. */

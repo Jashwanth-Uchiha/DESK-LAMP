@@ -15,6 +15,10 @@ import {
 import { isModRole } from './itemActions.js';
 import { mountExperienceQueue } from './seniors.js';
 import { reviewUpdate } from '../lib/experiences.js';
+import { toItem } from './feed.js';
+import {
+  scanItems, flagId, flagRecord, flagsFromImport, describeReasons, flagResolveUpdate,
+} from '../lib/spam.js';
 
 const when = (ms) => (typeof ms === 'number' ? new Date(ms).toLocaleString() : '');
 
@@ -50,7 +54,7 @@ export function mountModeration({ db, user, role }) {
     (nameNodes.get(uid) || []).forEach((n) => { n.textContent = name; });
   }
 
-  const state = { reports: [], suspended: {}, muted: {}, log: [], users: {}, roles: {} };
+  const state = { flags: [], suspended: {}, muted: {}, log: [], users: {}, roles: {} };
   const unsubs = [];
   const listen = (q, onData, box) => unsubs.push(onValue(q, onData, (err) => {
     box.replaceChildren(stateLine(dbErrorMessage(err, { denied: "You don't have access to this. Sign out and back in if your role just changed." }), true));
@@ -121,6 +125,151 @@ export function mountModeration({ db, user, role }) {
         ? h('p', { class: 'small dim' }, `${r.resolution.outcome === 'dismissed' ? 'Dismissed' : 'Actioned'} by `, nameOf(r.resolution.by), ` · ${when(r.resolution.at)}`)
         : actions);
   }
+
+  // ---------------- Spam and duplicate flags (M7) ----------------
+  const flagBox = $('#modFlags');
+  const showReviewed = $('#modShowReviewed');
+  const scanBtn = $('#modScan');
+  const importInput = $('#modImport');
+  const recentItems = new Map(); // flagId -> item, used to show the earlier copy of a duplicate
+  let loadedRecent = false;
+  flagBox.replaceChildren(stateLine('Loading flags…'));
+  listen(query(ref(db, 'autoFlags'), orderByChild('createdAt'), limitToLast(200)), (snap) => {
+    const list = [];
+    snap.forEach((c) => { list.push({ id: c.key, ...c.val() }); });
+    state.flags = list.reverse();
+    renderFlags();
+    // Show the earlier copy next to "duplicate" flags. One load of the recent feeds is enough.
+    if (!loadedRecent && state.flags.some((f) => f.matchId && !f.resolution)) {
+      loadedRecent = true;
+      loadRecent().then(renderFlags).catch(() => { /* the flag still shows without it */ });
+    }
+  }, flagBox);
+  showReviewed.addEventListener('change', renderFlags);
+
+  function renderFlags() {
+    const open = state.flags.filter((f) => !f.resolution).length;
+    $('#modFlagCount').textContent = open ? String(open) : '';
+    const list = state.flags.filter((f) => showReviewed.checked || !f.resolution);
+    if (!list.length) {
+      flagBox.replaceChildren(stateLine(showReviewed.checked ? 'Nothing has been flagged yet.' : 'Nothing waiting for review. Use "Scan recent" to check the latest messages and posts.'));
+      return;
+    }
+    flagBox.replaceChildren(...list.map(flagCard));
+  }
+
+  function flagCard(f) {
+    const target = feedTarget(f.kind, f.targetId);
+    const resolve = (outcome, note) => flagResolveUpdate({ by: user.uid, fid: f.id, outcome, logId: logId(), ts: ts(), note });
+    const btn = (label, fn, cls = 'btn-ghost') => h('button', { type: 'button', class: cls, onclick: fn }, label);
+    const match = f.matchId ? recentItems.get(flagId(f.kind, f.matchId)) : null;
+    const actions = f.resolution ? null : h('div', { class: 'modActions' },
+      btn('Looks fine', async () => {
+        await act(resolve('dismissed', 'not spam'), 'Marked as fine. Nothing changed for the author.');
+      }),
+      btn('Hide', async () => {
+        if (!await ask({ title: 'Hide this item?', body: f.text, confirmLabel: 'Hide' })) return;
+        await act({ ...hideUpdate({ by: user.uid, target, logId: logId(), ts: ts(), note: describeReasons(f.reasons) }), ...resolve('actioned', 'hidden') },
+          'Hidden and flag closed.', 'Could not hide it. It may already be deleted; choose "Looks fine" to close the flag.');
+      }),
+      btn('Delete', async () => {
+        if (!await ask({ title: 'Delete this item?', body: 'This cannot be undone. The flag keeps a copy of the text.', confirmLabel: 'Delete', danger: true })) return;
+        await act({ ...deleteUpdate({ by: user.uid, target, logId: logId(), ts: ts(), note: describeReasons(f.reasons) }), ...resolve('actioned', 'deleted') },
+          'Deleted and flag closed.');
+      }),
+      btn('Mute author', async () => {
+        const a = await ask({ title: 'Mute author?', reason: true, duration: true, confirmLabel: 'Mute', danger: true });
+        if (!a) return;
+        await act({
+          ...restrictUpdate({ by: user.uid, kind: 'muted', uid: f.targetUid, reason: a.reason, until: untilFor(a.duration), logId: logId(), ts: ts() }),
+          ...resolve('actioned', 'muted'),
+        }, 'Author muted and flag closed.', "You can't restrict moderators or admins.");
+      }));
+    const source = { author: 'when posted', scan: 'by a scan', model: 'by the spam model' }[f.source] || f.source;
+    return h('article', { class: f.resolution ? 'modCard resolved' : 'modCard' },
+      h('div', { class: 'meta' },
+        `${f.kind === 'chat' ? 'Chat message' : 'Post'} by `, nameOf(f.targetUid), ` · flagged ${source} · ${when(f.createdAt)}`,
+        h('span', { class: f.score >= 80 ? 'scoreTag high' : 'scoreTag', title: 'Spam score, 0 to 100' }, `score ${f.score}`)),
+      h('blockquote', { class: 'modQuote' }, f.text),
+      h('p', { class: 'small' }, h('b', {}, 'Why: '), describeReasons(f.reasons)),
+      match ? h('blockquote', { class: 'modQuote match' }, 'Earlier: ', match.text) : null,
+      f.resolution
+        ? h('p', { class: 'small dim' }, `${f.resolution.outcome === 'dismissed' ? 'Marked fine' : 'Actioned'} by `, nameOf(f.resolution.by), ` · ${when(f.resolution.at)}`)
+        : actions);
+  }
+
+  /** Newest chat messages and posts (the most the rules let anyone read at once). */
+  async function loadRecent() {
+    const out = [];
+    for (const [kind, path] of [['chat', 'rooms/general/messages'], ['post', 'posts']]) {
+      const snap = await get(query(ref(db, path), orderByChild('createdAt'), limitToLast(200)));
+      const list = [];
+      snap.forEach((c) => { list.push({ ...toItem(c.key, c.val()), kind }); });
+      list.forEach((i) => recentItems.set(flagId(kind, i.id), i));
+      out.push({ kind, list });
+    }
+    return out;
+  }
+
+  async function writeFlags(found, source) {
+    let written = 0;
+    for (const { kind, item, assessment } of found) {
+      const fid = flagId(kind, item.id);
+      try {
+        await update(ref(db), {
+          [`autoFlags/${fid}`]: flagRecord({ kind, targetId: item.id, targetUid: item.uid, text: item.text, assessment, source, by: user.uid, ts: ts() }),
+        });
+        written += 1;
+      } catch { /* already flagged, or changed meanwhile */ }
+    }
+    return written;
+  }
+
+  async function withBusy(el, fn) {
+    el.disabled = true;
+    try { await fn(); } catch (e) { say(dbErrorMessage(e)); } finally { el.disabled = false; }
+  }
+
+  const onScan = () => withBusy(scanBtn, async () => {
+    say('Scanning the latest 200 messages and 200 posts…', true);
+    const already = new Set(state.flags.map((f) => f.id));
+    const found = [];
+    for (const { kind, list } of await loadRecent()) {
+      const skip = new Set([...already].filter((id) => id.startsWith(`${kind}_`)).map((id) => id.slice(kind.length + 1)));
+      scanItems(list, skip).forEach((r) => found.push({ kind, ...r }));
+    }
+    const n = await writeFlags(found, 'scan');
+    say(n ? `Scan done: ${n} new item${n === 1 ? '' : 's'} flagged for review.` : 'Scan done: nothing new looks like spam or a repeat.', true);
+    renderFlags();
+  });
+  scanBtn.addEventListener('click', onScan);
+
+  const onImport = () => withBusy(importInput, async () => {
+    const file = importInput.files?.[0];
+    importInput.value = '';
+    if (!file) return;
+    if (file.size > 2e6) { say('That file is too big. Expected the flags.json written by ml/scan.py.'); return; }
+    const flags = flagsFromImport(await file.text());
+    if (!flags.length) { say('No usable flags in that file. Expected {"flags": [{"kind", "targetId", "score"}]} from ml/scan.py.'); return; }
+    await loadRecent();
+    const already = new Set(state.flags.map((f) => f.id));
+    const found = [];
+    let missing = 0;
+    let known = 0;
+    for (const f of flags) {
+      const fid = flagId(f.kind, f.targetId);
+      const item = recentItems.get(fid);
+      if (!item) missing += 1;
+      else if (already.has(fid) || item.hidden) known += 1;
+      else found.push({ kind: f.kind, item, assessment: f.assessment });
+    }
+    const n = await writeFlags(found, 'model');
+    say(`Imported ${n} new flag${n === 1 ? '' : 's'}.`
+      + `${known ? ` ${known} already flagged or hidden.` : ''}`
+      + `${missing ? ` ${missing} skipped: deleted, or older than the latest 200.` : ''}`, true);
+    renderFlags();
+  });
+  importInput.addEventListener('change', onImport);
 
   // ---------------- Senior experiences awaiting approval ----------------
   unsubs.push(mountExperienceQueue({ db, user }, $('#modExperiences'), say, logId, reviewUpdate));
@@ -243,5 +392,5 @@ export function mountModeration({ db, user, role }) {
       h('p', { class: 'small dim' }, 'By role: ', Object.entries(s.roles).map(([r, n]) => `${n} ${r}`).join(' · ')));
   }
 
-  return () => { unsubs.forEach((u) => u()); showResolved.removeEventListener('change', renderReports); userFilter.removeEventListener('input', renderUsers); show(navBtn, false); };
+  return () => { unsubs.forEach((u) => u()); showResolved.removeEventListener('change', renderReports); showReviewed.removeEventListener('change', renderFlags); scanBtn.removeEventListener('click', onScan); importInput.removeEventListener('change', onImport); userFilter.removeEventListener('input', renderUsers); show(navBtn, false); };
 }
