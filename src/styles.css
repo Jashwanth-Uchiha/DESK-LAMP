@@ -178,6 +178,39 @@ input[type=checkbox]{ accent-color:var(--amber); }
 .statTile{ border:1px solid var(--line); padding:12px; border-radius:2px; background:var(--panel-2); }
 .statNum{ font-size:1.7rem; }
 
+/* Support / counselling */
+.helpCard{ border:1px solid var(--danger); border-radius:2px; padding:10px 14px; margin-bottom:16px; }
+.helpCard summary{ cursor:pointer; color:var(--danger); font-size:.95rem; }
+.helpList{ margin:6px 0; padding-left:18px; font-size:.9rem; line-height:1.6; }
+.helpList a{ color:var(--amber); font-family:'Courier New',monospace; font-size:1rem; }
+.notice{ font-size:.88rem; line-height:1.5; border-left:3px solid var(--amber-dim); padding:8px 12px; background:var(--panel-2); margin-bottom:14px; }
+.subhead{ font-size:1rem; font-weight:400; margin:18px 0 8px; color:var(--text-dim); }
+.availList{ list-style:none; padding:0; margin:0 0 6px; font-size:.9rem; }
+.availList li{ padding:3px 0; }
+.dot{ display:inline-block; width:8px; height:8px; border-radius:50%; margin-right:8px; background:var(--text-dim); }
+.dot.on{ background:var(--green); }
+.stack{ display:flex; flex-direction:column; gap:6px; margin-top:12px; }
+.stack label{ font-size:.82rem; color:var(--text-dim); }
+.stack textarea, .stack input, .availForm input:not([type=checkbox]){ padding:9px 10px; background:var(--panel-2); border:1px solid var(--line); color:var(--text); border-radius:2px; font-family:inherit; font-size:.92rem; }
+.stack .btn{ align-self:flex-start; margin-top:6px; }
+.availForm{ display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-bottom:6px; }
+.availForm .check{ margin:0; }
+.availForm input:not([type=checkbox]){ flex:1; min-width:180px; }
+.sessionRow{ display:flex; gap:10px; align-items:center; padding:10px 0; border-bottom:1px solid var(--line); }
+.sessionRow.closed{ opacity:.6; }
+.sessionTopic{ white-space:pre-wrap; overflow-wrap:anywhere; margin:3px 0; }
+.tag.open{ border-color:var(--amber-dim); color:var(--amber); }
+.tag.active{ border-color:var(--green); color:var(--green); }
+.tag.urgent{ border-color:var(--danger); color:var(--danger); }
+.chatHead{ margin-bottom:10px; }
+.chatTitle{ display:flex; align-items:center; gap:4px; margin-top:6px; }
+.cLog{ height:340px; overflow-y:auto; display:flex; flex-direction:column; gap:10px; border-top:1px solid var(--line); padding:10px 4px; margin-bottom:10px; }
+.cMsg{ max-width:80%; align-self:flex-start; }
+.cMsg.mine{ align-self:flex-end; text-align:right; }
+.cText{ background:var(--panel-2); padding:8px 12px; border-radius:10px; white-space:pre-wrap; overflow-wrap:anywhere; text-align:left; font-size:.92rem; margin-top:2px; }
+.cMsg.mine .cText{ background:var(--mine); }
+.warnBtn{ border-color:var(--danger); color:var(--danger); }
+
 @media (max-width:560px){
   .msg{ max-width:92%; }
   #pomoTime{ font-size:3.2rem; }

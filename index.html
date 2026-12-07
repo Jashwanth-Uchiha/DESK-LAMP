@@ -106,6 +106,7 @@
       <button role="tab" aria-selected="false" aria-controls="tab-discuss" data-tab="discuss">Discussion</button>
       <button role="tab" aria-selected="false" aria-controls="tab-todo" data-tab="todo">To-Do</button>
       <button role="tab" aria-selected="false" aria-controls="tab-pomo" data-tab="pomo">Pomodoro</button>
+      <button role="tab" aria-selected="false" aria-controls="tab-support" data-tab="support">Support</button>
       <button role="tab" aria-selected="false" aria-controls="tab-mod" data-tab="mod" id="navModeration" class="hidden">Moderation <span class="countBadge" id="modReportCount"></span></button>
     </nav>
 
@@ -174,6 +175,12 @@
         <div class="heatmap" id="heatmap" role="img" aria-label="Focus sessions per day for the past year"></div>
         <div class="heatMonths" id="heatMonths" aria-hidden="true"></div>
       </div>
+    </section>
+
+    <!-- Anonymous counselling (M3) -->
+    <section id="tab-support" class="panel hidden" role="tabpanel">
+      <div id="helpCard"></div>
+      <div id="supportBody"></div>
     </section>
 
     <!-- Moderators and admins only. The rules enforce access; this tab is hidden for everyone else. -->

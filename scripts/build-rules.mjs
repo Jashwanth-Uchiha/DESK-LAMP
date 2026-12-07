@@ -8,6 +8,8 @@ const OUT = process.argv[2] || 'database.rules.json';
 const ROLE = "root.child('roles').child(auth.uid).val()";
 const IS_MOD = `(${ROLE} === 'moderator' || ${ROLE} === 'admin')`;
 const IS_ADMIN = `${ROLE} === 'admin'`;
+const IS_COUNSELOR = `${ROLE} === 'counselor'`;
+const SESSION_OWNER = "root.child('counselling').child('owners').child($sid).val() === auth.uid";
 
 /** A suspension/mute counts while it exists and has no `until`, or `until` is in the future. */
 const active = (kind) => {
@@ -208,6 +210,84 @@ const rules = {
     },
   },
 
+  // Anonymous counselling (M3). Counselors see an alias, never the student's uid:
+  // the sid -> uid link lives in counselling/owners, readable only by that student.
+  // Admins and moderators get no access here at all.
+  counselling: {
+    owners: {
+      $sid: {
+        '.read': 'auth != null && data.val() === auth.uid',
+        '.write': 'auth != null && !data.exists() && newData.val() === auth.uid',
+      },
+    },
+    availability: {
+      '.read': 'auth != null && auth.token.email_verified === true',
+      $uid: {
+        '.write': `auth != null && auth.uid === $uid && ${IS_COUNSELOR}`,
+        '.validate': "newData.hasChildren(['displayName', 'available', 'updatedAt'])",
+        displayName: { '.validate': "newData.val() === root.child('publicProfiles').child($uid).child('displayName').val()" },
+        available: { '.validate': 'newData.isBoolean()' },
+        note: { '.validate': 'newData.isString() && newData.val().length <= 200' },
+        updatedAt: { '.validate': 'newData.val() === now' },
+        $other: { '.validate': false },
+      },
+    },
+    sessions: {
+      '.read': `auth != null && auth.token.email_verified === true && ${IS_COUNSELOR} && query.orderByChild === 'createdAt' && query.limitToLast <= 200`,
+      '.indexOn': ['createdAt'],
+      $sid: {
+        '.read': `auth != null && (${SESSION_OWNER} || data.child('counselorUid').val() === auth.uid)`,
+        // Create: only the student who owns the sid (owners/$sid written in the same update).
+        '.write': `auth != null && auth.token.email_verified === true && !data.exists() && newData.parent().parent().child('owners').child($sid).val() === auth.uid && ${rateOk(3)}`,
+        '.validate': "newData.hasChildren(['alias', 'topic', 'status', 'createdAt'])",
+        alias: { '.validate': keep('newData.isString() && newData.val().length >= 1 && newData.val().length <= 40') },
+        topic: { '.validate': keep('newData.isString() && newData.val().length >= 1 && newData.val().length <= 500') },
+        preferredTime: { '.validate': keep('newData.isString() && newData.val().length <= 100') },
+        createdAt: { '.validate': keep('newData.val() === now') },
+        status: {
+          // open -> active (a counselor claims it) -> closed (either side ends it). Closed is final.
+          '.write': `auth != null && data.parent().exists() && data.val() !== 'closed' && (${SESSION_OWNER} || data.parent().child('counselorUid').val() === auth.uid || (${IS_COUNSELOR} && !data.parent().child('counselorUid').exists()))`,
+          '.validate': `newData.isString() && ((!data.exists() && newData.val() === 'open') || (data.val() === 'open' && newData.val() === 'active' && newData.parent().child('counselorUid').val() === auth.uid) || (data.exists() && newData.val() === 'closed' && (${SESSION_OWNER} || data.parent().child('counselorUid').val() === auth.uid)))`,
+        },
+        counselorUid: {
+          '.write': `auth != null && auth.token.email_verified === true && ${IS_COUNSELOR} && !data.exists() && data.parent().exists()`,
+          '.validate': "newData.val() === auth.uid && newData.parent().child('status').val() === 'active'",
+        },
+        counselorName: {
+          '.write': `auth != null && ${IS_COUNSELOR} && !data.exists() && data.parent().exists()`,
+          '.validate': "newData.parent().child('counselorUid').val() === auth.uid && newData.val() === root.child('publicProfiles').child(auth.uid).child('displayName').val()",
+        },
+        // The counselor (or the student) flags that urgent help is needed; the student sees the help page.
+        urgent: {
+          '.write': `auth != null && data.parent().exists() && (${SESSION_OWNER} || data.parent().child('counselorUid').val() === auth.uid)`,
+          '.validate': "newData.hasChildren(['by', 'at'])",
+          by: { '.validate': "newData.isString() && newData.val().matches(/^(student|counselor)$/)" },
+          at: { '.validate': 'newData.val() === now' },
+          $other: { '.validate': false },
+        },
+        // Optional, student-only: reveal their display name to the counselor.
+        sharedName: {
+          '.write': `auth != null && data.parent().exists() && ${SESSION_OWNER}`,
+          '.validate': "newData.val() === root.child('publicProfiles').child(auth.uid).child('displayName').val()",
+        },
+        $other: { '.validate': false },
+      },
+    },
+    messages: {
+      $sid: {
+        '.read': `auth != null && (${SESSION_OWNER} || root.child('counselling').child('sessions').child($sid).child('counselorUid').val() === auth.uid)`,
+        $mid: {
+          '.write': `auth != null && !data.exists() && root.child('counselling').child('sessions').child($sid).exists() && root.child('counselling').child('sessions').child($sid).child('status').val() !== 'closed' && ((${SESSION_OWNER} && newData.child('from').val() === 'student') || (root.child('counselling').child('sessions').child($sid).child('counselorUid').val() === auth.uid && newData.child('from').val() === 'counselor'))`,
+          '.validate': "newData.hasChildren(['from', 'text', 'createdAt'])",
+          from: { '.validate': "newData.isString() && newData.val().matches(/^(student|counselor)$/)" },
+          text: { '.validate': 'newData.isString() && newData.val().length >= 1 && newData.val().length <= 2000' },
+          createdAt: { '.validate': 'newData.val() === now' },
+          $other: { '.validate': false },
+        },
+      },
+    },
+  },
+
   // Private productivity data: owner only
   userData: {
     $uid: {
@@ -221,6 +301,10 @@ const rules = {
           createdAt: { '.validate': 'newData.isNumber() && newData.val() <= now' },
           $other: { '.validate': false },
         },
+      },
+      // Ids of this user's counselling sessions, so they can find them again (private).
+      counselling: {
+        $sid: { '.validate': `newData.val() === true && newData.parent().parent().parent().parent().child('counselling').child('owners').child($sid).val() === $uid` },
       },
       streak: {
         $day: { '.validate': "$day.matches(/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/) && newData.isNumber() && newData.val() >= 0 && newData.val() <= 100 && newData.val() % 1 === 0" },
