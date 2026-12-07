@@ -36,6 +36,15 @@ See [docs/AUDIT.md](docs/AUDIT.md) for the audit of the legacy app and the full 
 |---|---|
 | Requests | In the **Support** tab, a student describes what's on their mind (and optionally a preferred time). They get a random pseudonym such as "Calm Heron 42". |
 | Anonymity | The link from a conversation to the student is stored in `userData/{uid}/bookmarks/{eid}      true                                   owner only
+userData/{uid}/spaces/{space}       true (followed spaces)                 owner only
+userData/{uid}/mentorRequests/{mentor}:{rid}  true (index)                 owner only
+spaces/{space}/doubts/{did}    { uid, name, title, body, subject?, createdAt, accepted? }       space = "cse-2" | "general"
+spaces/{space}/resources/{rid} { uid, name, title, url (https), kind, subject?, createdAt }
+doubtAnswers/{space}/{did}/{aid}  { uid, name, text, createdAt, votes/{uid}: true }
+events/{eid}                   { uid, name, kind: event|announcement, title, details?, location?, startsAt, audience, createdAt }
+mentors/{uid}                  { name, subjects, space?, available, updatedAt }                senior writes own
+mentorRequests/{mentor}/{rid}  { uid, name, message, createdAt, response?: { outcome, note?, at } }  mentor reads all; requester reads own
+notifications/{uid}/{nid}      { kind, text, link, createdAt, read? }                          owner reads
 experiences/{eid}              { uid, name, title, body, category, gradYear, tags?, status: pending|approved|rejected,
                                  createdAt, review?: { by, at, outcome, note?, logId } }
                                read only via queries: status==approved (everyone), status==* (moderators), uid==me
@@ -54,6 +63,17 @@ counselling/owners/{sid}`, which only that student can read. Counselors see the 
 | Approval | New experiences are **pending** and invisible to everyone but the author and moderators. Moderators approve or reject them under **Moderation → Experiences**. A rejection carries a note the author sees. Every decision is in the audit log; the rules require it. |
 | Finding | Search across title, story, author, tags and year; filter by category; **Save** (bookmark) and show saved only. Bookmarks are private. |
 | Questions | Anyone verified can ask a follow-up question on a published experience. Only its author can answer. Askers and moderators can delete questions. |
+
+## What's in Milestone 5: academic community
+
+| Area | Status |
+|---|---|
+| Spaces | **Community** tab. Pick a branch and year (e.g. CSE · Year 2) or General, and follow the ones you use. Branches are listed in `src/lib/community.js` (`BRANCHES`); edit them to match your college. |
+| Doubts | Ask a doubt (title, subject, details). Anyone can answer and upvote answers. The asker marks one **accepted** answer, which moves to the top and shows ✓ solved in the list. Search within a space. |
+| Resources | Share **links** to notes, past papers, videos and books (https only). Files aren't uploaded: Firebase Storage needs the paid Blaze plan, so use Google Drive or similar and paste the link. |
+| Events and announcements | Seniors, moderators and admins post events (for everyone or one space). Moderators and admins post **announcements**, shown in a bar at the top for a week. |
+| Mentorship | Seniors list what they can help with and toggle "Taking requests". Students send a request; the mentor accepts (with when and where to meet) or declines. |
+| Notifications | 🔔 in the top bar: someone answered your doubt, accepted your answer, asked about or answered on your experience, or replied to a mentoring request. Click to jump to it. A notification can only be written together with the sender's own rate-limited action, so they can't be used to spam. |
 
 ## Project layout
 
@@ -235,3 +255,4 @@ Known limitations, planned for later milestones:
 13. As an admin, open Users and roles and make someone a moderator. After they reload, they see the Moderation tab but not the admin views.
 14. As a student, open Support and request a counselor. As a `counselor` (set the role in Users and roles), take the request and reply. The student sees the counselor's name; the counselor sees only the pseudonym until the student shares their name.
 15. As a `senior`, share an experience. It shows "Waiting for approval". As a moderator, approve it under Moderation → Experiences. Students can now find it by search, save it and ask a question, which the senior answers.
+16. In Community, pick CSE · Year 2 and ask a doubt. As another user, answer it. The asker gets a 🔔 notification, opens it, and accepts the answer. Add a resource with an https link (a javascript: link is refused). As a senior, add an event; as a moderator, an announcement, which appears in the top bar. As a senior, turn on "Taking requests"; as a student, request mentoring; accept it as the senior.

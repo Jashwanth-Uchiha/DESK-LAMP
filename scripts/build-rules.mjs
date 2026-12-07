@@ -82,6 +82,15 @@ function restriction(kind) {
   };
 }
 
+const VERIFIED = 'auth != null && auth.token.email_verified === true';
+const CAN_POST = `root.child('publicProfiles').child(auth.uid).exists() && ${NOT_SUSPENDED} && ${NOT_MUTED}`;
+/** uid/name/createdAt on a user-authored record: set once, as yourself, with server time. */
+const authorFields = {
+  uid: { '.validate': "(data.exists() && newData.val() === data.val()) || (!data.exists() && newData.val() === auth.uid)" },
+  name: { '.validate': "(data.exists() && newData.val() === data.val()) || (!data.exists() && newData.val() === root.child('publicProfiles').child(auth.uid).child('displayName').val())" },
+  createdAt: { '.validate': '(data.exists() && newData.val() === data.val()) || (!data.exists() && newData.val() === now)' },
+};
+
 const FEED_READ = "auth != null && auth.token.email_verified === true && query.orderByChild === 'createdAt' && query.limitToLast <= 200";
 const keep = (expr) => `(data.exists() && newData.val() === data.val()) || (!data.exists() && ${expr})`;
 /** The reported item at kind/targetId, followed by `tail` (e.g. ".exists()"). */
@@ -277,6 +286,139 @@ const rules = {
     },
   },
 
+  // ---------- Academic community (M5) ----------
+  // Spaces are a branch + year ("cse-2") or "general". Anyone verified can read and take part.
+  spaces: {
+    $space: {
+      '.validate': "$space.matches(/^([a-z]{2,10}-[1-5]|general)$/)",
+      doubts: {
+        '.read': `${VERIFIED} && query.orderByChild === 'createdAt' && query.limitToLast <= 200`,
+        '.indexOn': ['createdAt'],
+        $did: {
+          '.write': `${VERIFIED} && ((!data.exists() && ${CAN_POST} && ${rateOk(4)}) || (data.exists() && !newData.exists() && (data.child('uid').val() === auth.uid || ${IS_MOD})))`,
+          '.validate': "newData.hasChildren(['uid', 'name', 'title', 'body', 'createdAt'])",
+          ...authorFields,
+          title: { '.validate': keep('newData.isString() && newData.val().length >= 5 && newData.val().length <= 150') },
+          body: { '.validate': keep('newData.isString() && newData.val().length <= 4000') },
+          subject: { '.validate': keep('newData.isString() && newData.val().length <= 60') },
+          // The asker marks one answer as the accepted solution (or clears it).
+          accepted: {
+            '.write': `${VERIFIED} && data.parent().child('uid').val() === auth.uid`,
+            '.validate': "newData.isString() && root.child('doubtAnswers').child($space).child($did).child(newData.val()).exists()",
+          },
+          $other: { '.validate': false },
+        },
+      },
+      resources: {
+        '.read': `${VERIFIED} && query.orderByChild === 'createdAt' && query.limitToLast <= 200`,
+        '.indexOn': ['createdAt'],
+        $rid: {
+          '.write': `${VERIFIED} && ((!data.exists() && ${CAN_POST} && ${rateOk(4)}) || (data.exists() && !newData.exists() && (data.child('uid').val() === auth.uid || ${IS_MOD})))`,
+          '.validate': "newData.hasChildren(['uid', 'name', 'title', 'url', 'kind', 'createdAt'])",
+          ...authorFields,
+          title: { '.validate': keep('newData.isString() && newData.val().length >= 3 && newData.val().length <= 150') },
+          url: { '.validate': keep('newData.isString() && newData.val().length <= 500 && newData.val().matches(/^https:[/][/][^ <>"]+$/)') },
+          kind: { '.validate': keep('newData.isString() && newData.val().matches(/^(notes|paper|video|book|link)$/)') },
+          subject: { '.validate': keep('newData.isString() && newData.val().length <= 60') },
+          $other: { '.validate': false },
+        },
+      },
+    },
+  },
+  doubtAnswers: {
+    $space: {
+      $did: {
+        '.read': VERIFIED,
+        $aid: {
+          '.write': `${VERIFIED} && root.child('spaces').child($space).child('doubts').child($did).exists() && ((!data.exists() && ${CAN_POST} && ${rateOk(4)}) || (data.exists() && !newData.exists() && (data.child('uid').val() === auth.uid || ${IS_MOD})))`,
+          '.validate': "newData.hasChildren(['uid', 'name', 'text', 'createdAt'])",
+          ...authorFields,
+          text: { '.validate': keep('newData.isString() && newData.val().length >= 1 && newData.val().length <= 4000') },
+          votes: {
+            $voter: {
+              '.write': `${VERIFIED} && $voter === auth.uid && data.parent().parent().exists() && ${NOT_SUSPENDED}`,
+              '.validate': 'newData.val() === true',
+            },
+          },
+          $other: { '.validate': false },
+        },
+      },
+    },
+  },
+
+  // Events (seniors, moderators, admins) and announcements (moderators, admins). Everyone verified reads.
+  events: {
+    '.read': `${VERIFIED} && query.orderByChild === 'startsAt' && (query.limitToLast <= 200 || query.limitToFirst <= 200)`,
+    '.indexOn': ['startsAt'],
+    $eid: {
+      '.write': `${VERIFIED} && ((!data.exists() && ${CAN_POST} && (${IS_MOD} || (${ROLE} === 'senior' && newData.child('kind').val() === 'event'))) || (data.exists() && !newData.exists() && (data.child('uid').val() === auth.uid || ${IS_MOD})))`,
+      '.validate': "newData.hasChildren(['uid', 'name', 'kind', 'title', 'startsAt', 'audience', 'createdAt'])",
+      ...authorFields,
+      kind: { '.validate': keep("newData.isString() && newData.val().matches(/^(event|announcement)$/)") },
+      title: { '.validate': keep('newData.isString() && newData.val().length >= 3 && newData.val().length <= 150') },
+      details: { '.validate': keep('newData.isString() && newData.val().length <= 2000') },
+      location: { '.validate': keep('newData.isString() && newData.val().length <= 120') },
+      startsAt: { '.validate': keep('newData.isNumber()') },
+      audience: { '.validate': keep("newData.isString() && newData.val().matches(/^(all|[a-z]{2,10}-[1-5]|general)$/)") },
+      $other: { '.validate': false },
+    },
+  },
+
+  // Mentorship: seniors list themselves; students send a request; the mentor accepts or declines.
+  mentors: {
+    '.read': VERIFIED,
+    $uid: {
+      '.write': `${VERIFIED} && auth.uid === $uid && (!newData.exists() || ${ROLE} === 'senior' || ${IS_ADMIN})`,
+      '.validate': "newData.hasChildren(['name', 'subjects', 'available', 'updatedAt'])",
+      name: { '.validate': "newData.val() === root.child('publicProfiles').child($uid).child('displayName').val()" },
+      subjects: { '.validate': 'newData.isString() && newData.val().length >= 2 && newData.val().length <= 200' },
+      space: { '.validate': "newData.isString() && newData.val().matches(/^([a-z]{2,10}-[1-5]|general)$/)" },
+      available: { '.validate': 'newData.isBoolean()' },
+      updatedAt: { '.validate': 'newData.val() === now' },
+      $other: { '.validate': false },
+    },
+  },
+  mentorRequests: {
+    $mentor: {
+      '.read': 'auth != null && auth.uid === $mentor',
+      $rid: {
+        '.read': "auth != null && data.child('uid').val() === auth.uid",
+        '.write': `${VERIFIED} && !data.exists() && $mentor !== auth.uid && root.child('mentors').child($mentor).child('available').val() === true && ${CAN_POST} && ${rateOk(3)}`,
+        '.validate': "newData.hasChildren(['uid', 'name', 'message', 'createdAt'])",
+        ...authorFields,
+        message: { '.validate': keep('newData.isString() && newData.val().length >= 1 && newData.val().length <= 500') },
+        response: {
+          '.write': 'auth != null && auth.uid === $mentor && data.parent().exists() && !data.exists()',
+          '.validate': "newData.hasChildren(['outcome', 'at'])",
+          outcome: { '.validate': "newData.isString() && newData.val().matches(/^(accepted|declined)$/)" },
+          note: { '.validate': 'newData.isString() && newData.val().length <= 500' },
+          at: { '.validate': 'newData.val() === now' },
+          $other: { '.validate': false },
+        },
+        $other: { '.validate': false },
+      },
+    },
+  },
+
+  // In-app notifications. The owner reads, marks read and deletes. Others may add one only
+  // alongside a rate-limited action of their own (same write), so they can't be used to spam.
+  notifications: {
+    $uid: {
+      '.read': 'auth != null && auth.uid === $uid',
+      '.indexOn': ['createdAt'],
+      $nid: {
+        '.write': `auth != null && ((auth.uid === $uid && (data.exists() || !newData.exists())) || (!data.exists() && ${VERIFIED} && auth.uid !== $uid && ${rateOk(3)}))`,
+        '.validate': "newData.hasChildren(['kind', 'text', 'link', 'createdAt'])",
+        kind: { '.validate': keep("newData.isString() && newData.val().matches(/^(answer|accepted|question|qanswer|mentor|mentorReply)$/)") },
+        text: { '.validate': keep('newData.isString() && newData.val().length >= 1 && newData.val().length <= 200') },
+        link: { '.validate': keep('newData.isString() && newData.val().matches(/^[a-z]+(:[-_A-Za-z0-9:]{1,120})?$/)') },
+        createdAt: { '.validate': keep('newData.val() === now') },
+        read: { '.validate': 'newData.val() === true' },
+        $other: { '.validate': false },
+      },
+    },
+  },
+
   // Anonymous counselling (M3). Counselors see an alias, never the student's uid:
   // the sid -> uid link lives in counselling/owners, readable only by that student.
   // Admins and moderators get no access here at all.
@@ -368,6 +510,14 @@ const rules = {
           createdAt: { '.validate': 'newData.isNumber() && newData.val() <= now' },
           $other: { '.validate': false },
         },
+      },
+      // Spaces this user follows (private), e.g. { 'cse-2': true }
+      spaces: {
+        $space: { '.validate': "$space.matches(/^([a-z]{2,10}-[1-5]|general)$/) && newData.val() === true" },
+      },
+      // Index of mentorship requests this user sent: "{mentorUid}:{requestId}" -> true
+      mentorRequests: {
+        $key: { '.validate': "newData.val() === true && $key.matches(/^[-_A-Za-z0-9]{1,128}:[-_A-Za-z0-9]{1,40}$/)" },
       },
       // Bookmarked experiences (private)
       bookmarks: {

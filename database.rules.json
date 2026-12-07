@@ -397,6 +397,248 @@
         }
       }
     },
+    "spaces": {
+      "$space": {
+        ".validate": "$space.matches(/^([a-z]{2,10}-[1-5]|general)$/)",
+        "doubts": {
+          ".read": "auth != null && auth.token.email_verified === true && query.orderByChild === 'createdAt' && query.limitToLast <= 200",
+          ".indexOn": [
+            "createdAt"
+          ],
+          "$did": {
+            ".write": "auth != null && auth.token.email_verified === true && ((!data.exists() && root.child('publicProfiles').child(auth.uid).exists() && !(root.child('moderation').child('suspended').child(auth.uid).exists() && (!root.child('moderation').child('suspended').child(auth.uid).child('until').exists() || root.child('moderation').child('suspended').child(auth.uid).child('until').val() > now)) && !(root.child('moderation').child('muted').child(auth.uid).exists() && (!root.child('moderation').child('muted').child(auth.uid).child('until').exists() || root.child('moderation').child('muted').child(auth.uid).child('until').val() > now)) && newData.parent().parent().parent().parent().child('rateLimit').child(auth.uid).val() === now) || (data.exists() && !newData.exists() && (data.child('uid').val() === auth.uid || (root.child('roles').child(auth.uid).val() === 'moderator' || root.child('roles').child(auth.uid).val() === 'admin'))))",
+            ".validate": "newData.hasChildren(['uid', 'name', 'title', 'body', 'createdAt'])",
+            "uid": {
+              ".validate": "(data.exists() && newData.val() === data.val()) || (!data.exists() && newData.val() === auth.uid)"
+            },
+            "name": {
+              ".validate": "(data.exists() && newData.val() === data.val()) || (!data.exists() && newData.val() === root.child('publicProfiles').child(auth.uid).child('displayName').val())"
+            },
+            "createdAt": {
+              ".validate": "(data.exists() && newData.val() === data.val()) || (!data.exists() && newData.val() === now)"
+            },
+            "title": {
+              ".validate": "(data.exists() && newData.val() === data.val()) || (!data.exists() && newData.isString() && newData.val().length >= 5 && newData.val().length <= 150)"
+            },
+            "body": {
+              ".validate": "(data.exists() && newData.val() === data.val()) || (!data.exists() && newData.isString() && newData.val().length <= 4000)"
+            },
+            "subject": {
+              ".validate": "(data.exists() && newData.val() === data.val()) || (!data.exists() && newData.isString() && newData.val().length <= 60)"
+            },
+            "accepted": {
+              ".write": "auth != null && auth.token.email_verified === true && data.parent().child('uid').val() === auth.uid",
+              ".validate": "newData.isString() && root.child('doubtAnswers').child($space).child($did).child(newData.val()).exists()"
+            },
+            "$other": {
+              ".validate": false
+            }
+          }
+        },
+        "resources": {
+          ".read": "auth != null && auth.token.email_verified === true && query.orderByChild === 'createdAt' && query.limitToLast <= 200",
+          ".indexOn": [
+            "createdAt"
+          ],
+          "$rid": {
+            ".write": "auth != null && auth.token.email_verified === true && ((!data.exists() && root.child('publicProfiles').child(auth.uid).exists() && !(root.child('moderation').child('suspended').child(auth.uid).exists() && (!root.child('moderation').child('suspended').child(auth.uid).child('until').exists() || root.child('moderation').child('suspended').child(auth.uid).child('until').val() > now)) && !(root.child('moderation').child('muted').child(auth.uid).exists() && (!root.child('moderation').child('muted').child(auth.uid).child('until').exists() || root.child('moderation').child('muted').child(auth.uid).child('until').val() > now)) && newData.parent().parent().parent().parent().child('rateLimit').child(auth.uid).val() === now) || (data.exists() && !newData.exists() && (data.child('uid').val() === auth.uid || (root.child('roles').child(auth.uid).val() === 'moderator' || root.child('roles').child(auth.uid).val() === 'admin'))))",
+            ".validate": "newData.hasChildren(['uid', 'name', 'title', 'url', 'kind', 'createdAt'])",
+            "uid": {
+              ".validate": "(data.exists() && newData.val() === data.val()) || (!data.exists() && newData.val() === auth.uid)"
+            },
+            "name": {
+              ".validate": "(data.exists() && newData.val() === data.val()) || (!data.exists() && newData.val() === root.child('publicProfiles').child(auth.uid).child('displayName').val())"
+            },
+            "createdAt": {
+              ".validate": "(data.exists() && newData.val() === data.val()) || (!data.exists() && newData.val() === now)"
+            },
+            "title": {
+              ".validate": "(data.exists() && newData.val() === data.val()) || (!data.exists() && newData.isString() && newData.val().length >= 3 && newData.val().length <= 150)"
+            },
+            "url": {
+              ".validate": "(data.exists() && newData.val() === data.val()) || (!data.exists() && newData.isString() && newData.val().length <= 500 && newData.val().matches(/^https:[/][/][^ <>\"]+$/))"
+            },
+            "kind": {
+              ".validate": "(data.exists() && newData.val() === data.val()) || (!data.exists() && newData.isString() && newData.val().matches(/^(notes|paper|video|book|link)$/))"
+            },
+            "subject": {
+              ".validate": "(data.exists() && newData.val() === data.val()) || (!data.exists() && newData.isString() && newData.val().length <= 60)"
+            },
+            "$other": {
+              ".validate": false
+            }
+          }
+        }
+      }
+    },
+    "doubtAnswers": {
+      "$space": {
+        "$did": {
+          ".read": "auth != null && auth.token.email_verified === true",
+          "$aid": {
+            ".write": "auth != null && auth.token.email_verified === true && root.child('spaces').child($space).child('doubts').child($did).exists() && ((!data.exists() && root.child('publicProfiles').child(auth.uid).exists() && !(root.child('moderation').child('suspended').child(auth.uid).exists() && (!root.child('moderation').child('suspended').child(auth.uid).child('until').exists() || root.child('moderation').child('suspended').child(auth.uid).child('until').val() > now)) && !(root.child('moderation').child('muted').child(auth.uid).exists() && (!root.child('moderation').child('muted').child(auth.uid).child('until').exists() || root.child('moderation').child('muted').child(auth.uid).child('until').val() > now)) && newData.parent().parent().parent().parent().child('rateLimit').child(auth.uid).val() === now) || (data.exists() && !newData.exists() && (data.child('uid').val() === auth.uid || (root.child('roles').child(auth.uid).val() === 'moderator' || root.child('roles').child(auth.uid).val() === 'admin'))))",
+            ".validate": "newData.hasChildren(['uid', 'name', 'text', 'createdAt'])",
+            "uid": {
+              ".validate": "(data.exists() && newData.val() === data.val()) || (!data.exists() && newData.val() === auth.uid)"
+            },
+            "name": {
+              ".validate": "(data.exists() && newData.val() === data.val()) || (!data.exists() && newData.val() === root.child('publicProfiles').child(auth.uid).child('displayName').val())"
+            },
+            "createdAt": {
+              ".validate": "(data.exists() && newData.val() === data.val()) || (!data.exists() && newData.val() === now)"
+            },
+            "text": {
+              ".validate": "(data.exists() && newData.val() === data.val()) || (!data.exists() && newData.isString() && newData.val().length >= 1 && newData.val().length <= 4000)"
+            },
+            "votes": {
+              "$voter": {
+                ".write": "auth != null && auth.token.email_verified === true && $voter === auth.uid && data.parent().parent().exists() && !(root.child('moderation').child('suspended').child(auth.uid).exists() && (!root.child('moderation').child('suspended').child(auth.uid).child('until').exists() || root.child('moderation').child('suspended').child(auth.uid).child('until').val() > now))",
+                ".validate": "newData.val() === true"
+              }
+            },
+            "$other": {
+              ".validate": false
+            }
+          }
+        }
+      }
+    },
+    "events": {
+      ".read": "auth != null && auth.token.email_verified === true && query.orderByChild === 'startsAt' && (query.limitToLast <= 200 || query.limitToFirst <= 200)",
+      ".indexOn": [
+        "startsAt"
+      ],
+      "$eid": {
+        ".write": "auth != null && auth.token.email_verified === true && ((!data.exists() && root.child('publicProfiles').child(auth.uid).exists() && !(root.child('moderation').child('suspended').child(auth.uid).exists() && (!root.child('moderation').child('suspended').child(auth.uid).child('until').exists() || root.child('moderation').child('suspended').child(auth.uid).child('until').val() > now)) && !(root.child('moderation').child('muted').child(auth.uid).exists() && (!root.child('moderation').child('muted').child(auth.uid).child('until').exists() || root.child('moderation').child('muted').child(auth.uid).child('until').val() > now)) && ((root.child('roles').child(auth.uid).val() === 'moderator' || root.child('roles').child(auth.uid).val() === 'admin') || (root.child('roles').child(auth.uid).val() === 'senior' && newData.child('kind').val() === 'event'))) || (data.exists() && !newData.exists() && (data.child('uid').val() === auth.uid || (root.child('roles').child(auth.uid).val() === 'moderator' || root.child('roles').child(auth.uid).val() === 'admin'))))",
+        ".validate": "newData.hasChildren(['uid', 'name', 'kind', 'title', 'startsAt', 'audience', 'createdAt'])",
+        "uid": {
+          ".validate": "(data.exists() && newData.val() === data.val()) || (!data.exists() && newData.val() === auth.uid)"
+        },
+        "name": {
+          ".validate": "(data.exists() && newData.val() === data.val()) || (!data.exists() && newData.val() === root.child('publicProfiles').child(auth.uid).child('displayName').val())"
+        },
+        "createdAt": {
+          ".validate": "(data.exists() && newData.val() === data.val()) || (!data.exists() && newData.val() === now)"
+        },
+        "kind": {
+          ".validate": "(data.exists() && newData.val() === data.val()) || (!data.exists() && newData.isString() && newData.val().matches(/^(event|announcement)$/))"
+        },
+        "title": {
+          ".validate": "(data.exists() && newData.val() === data.val()) || (!data.exists() && newData.isString() && newData.val().length >= 3 && newData.val().length <= 150)"
+        },
+        "details": {
+          ".validate": "(data.exists() && newData.val() === data.val()) || (!data.exists() && newData.isString() && newData.val().length <= 2000)"
+        },
+        "location": {
+          ".validate": "(data.exists() && newData.val() === data.val()) || (!data.exists() && newData.isString() && newData.val().length <= 120)"
+        },
+        "startsAt": {
+          ".validate": "(data.exists() && newData.val() === data.val()) || (!data.exists() && newData.isNumber())"
+        },
+        "audience": {
+          ".validate": "(data.exists() && newData.val() === data.val()) || (!data.exists() && newData.isString() && newData.val().matches(/^(all|[a-z]{2,10}-[1-5]|general)$/))"
+        },
+        "$other": {
+          ".validate": false
+        }
+      }
+    },
+    "mentors": {
+      ".read": "auth != null && auth.token.email_verified === true",
+      "$uid": {
+        ".write": "auth != null && auth.token.email_verified === true && auth.uid === $uid && (!newData.exists() || root.child('roles').child(auth.uid).val() === 'senior' || root.child('roles').child(auth.uid).val() === 'admin')",
+        ".validate": "newData.hasChildren(['name', 'subjects', 'available', 'updatedAt'])",
+        "name": {
+          ".validate": "newData.val() === root.child('publicProfiles').child($uid).child('displayName').val()"
+        },
+        "subjects": {
+          ".validate": "newData.isString() && newData.val().length >= 2 && newData.val().length <= 200"
+        },
+        "space": {
+          ".validate": "newData.isString() && newData.val().matches(/^([a-z]{2,10}-[1-5]|general)$/)"
+        },
+        "available": {
+          ".validate": "newData.isBoolean()"
+        },
+        "updatedAt": {
+          ".validate": "newData.val() === now"
+        },
+        "$other": {
+          ".validate": false
+        }
+      }
+    },
+    "mentorRequests": {
+      "$mentor": {
+        ".read": "auth != null && auth.uid === $mentor",
+        "$rid": {
+          ".read": "auth != null && data.child('uid').val() === auth.uid",
+          ".write": "auth != null && auth.token.email_verified === true && !data.exists() && $mentor !== auth.uid && root.child('mentors').child($mentor).child('available').val() === true && root.child('publicProfiles').child(auth.uid).exists() && !(root.child('moderation').child('suspended').child(auth.uid).exists() && (!root.child('moderation').child('suspended').child(auth.uid).child('until').exists() || root.child('moderation').child('suspended').child(auth.uid).child('until').val() > now)) && !(root.child('moderation').child('muted').child(auth.uid).exists() && (!root.child('moderation').child('muted').child(auth.uid).child('until').exists() || root.child('moderation').child('muted').child(auth.uid).child('until').val() > now)) && newData.parent().parent().parent().child('rateLimit').child(auth.uid).val() === now",
+          ".validate": "newData.hasChildren(['uid', 'name', 'message', 'createdAt'])",
+          "uid": {
+            ".validate": "(data.exists() && newData.val() === data.val()) || (!data.exists() && newData.val() === auth.uid)"
+          },
+          "name": {
+            ".validate": "(data.exists() && newData.val() === data.val()) || (!data.exists() && newData.val() === root.child('publicProfiles').child(auth.uid).child('displayName').val())"
+          },
+          "createdAt": {
+            ".validate": "(data.exists() && newData.val() === data.val()) || (!data.exists() && newData.val() === now)"
+          },
+          "message": {
+            ".validate": "(data.exists() && newData.val() === data.val()) || (!data.exists() && newData.isString() && newData.val().length >= 1 && newData.val().length <= 500)"
+          },
+          "response": {
+            ".write": "auth != null && auth.uid === $mentor && data.parent().exists() && !data.exists()",
+            ".validate": "newData.hasChildren(['outcome', 'at'])",
+            "outcome": {
+              ".validate": "newData.isString() && newData.val().matches(/^(accepted|declined)$/)"
+            },
+            "note": {
+              ".validate": "newData.isString() && newData.val().length <= 500"
+            },
+            "at": {
+              ".validate": "newData.val() === now"
+            },
+            "$other": {
+              ".validate": false
+            }
+          },
+          "$other": {
+            ".validate": false
+          }
+        }
+      }
+    },
+    "notifications": {
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid",
+        ".indexOn": [
+          "createdAt"
+        ],
+        "$nid": {
+          ".write": "auth != null && ((auth.uid === $uid && (data.exists() || !newData.exists())) || (!data.exists() && auth != null && auth.token.email_verified === true && auth.uid !== $uid && newData.parent().parent().parent().child('rateLimit').child(auth.uid).val() === now))",
+          ".validate": "newData.hasChildren(['kind', 'text', 'link', 'createdAt'])",
+          "kind": {
+            ".validate": "(data.exists() && newData.val() === data.val()) || (!data.exists() && newData.isString() && newData.val().matches(/^(answer|accepted|question|qanswer|mentor|mentorReply)$/))"
+          },
+          "text": {
+            ".validate": "(data.exists() && newData.val() === data.val()) || (!data.exists() && newData.isString() && newData.val().length >= 1 && newData.val().length <= 200)"
+          },
+          "link": {
+            ".validate": "(data.exists() && newData.val() === data.val()) || (!data.exists() && newData.isString() && newData.val().matches(/^[a-z]+(:[-_A-Za-z0-9:]{1,120})?$/))"
+          },
+          "createdAt": {
+            ".validate": "(data.exists() && newData.val() === data.val()) || (!data.exists() && newData.val() === now)"
+          },
+          "read": {
+            ".validate": "newData.val() === true"
+          },
+          "$other": {
+            ".validate": false
+          }
+        }
+      }
+    },
     "counselling": {
       "owners": {
         "$sid": {
@@ -522,6 +764,16 @@
             "$other": {
               ".validate": false
             }
+          }
+        },
+        "spaces": {
+          "$space": {
+            ".validate": "$space.matches(/^([a-z]{2,10}-[1-5]|general)$/) && newData.val() === true"
+          }
+        },
+        "mentorRequests": {
+          "$key": {
+            ".validate": "newData.val() === true && $key.matches(/^[-_A-Za-z0-9]{1,128}:[-_A-Za-z0-9]{1,40}$/)"
           }
         },
         "bookmarks": {
