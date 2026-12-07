@@ -11,6 +11,7 @@ import { mountTodo } from './features/todo.js';
 import { mountPomodoro } from './features/pomodoro.js';
 import { mountModeration } from './features/moderation.js';
 import { mountSupport } from './features/support.js';
+import { mountSeniors } from './features/seniors.js';
 
 const VIEWS = ['config', 'loading', 'auth', 'profile', 'main'];
 function showView(name) { VIEWS.forEach((v) => show($(`#view-${v}`), v === name)); }
@@ -174,7 +175,7 @@ async function route(user) {
   show(banner, !!restriction);
 
   const ctx = { db, user, profile, role, restriction, canPost: verified };
-  unmounts = [mountChat(ctx), mountDiscuss(ctx), mountTodo(ctx), mountPomodoro(ctx), mountSupport(ctx)];
+  unmounts = [mountChat(ctx), mountDiscuss(ctx), mountTodo(ctx), mountPomodoro(ctx), mountSeniors(ctx), mountSupport(ctx)];
   // Moderation needs a verified email (moderator writes are checked against it in the rules).
   unmounts.push(verified ? mountModeration(ctx) : mountModeration({ ...ctx, role: 'student' }));
   if ($('#navModeration').classList.contains('hidden') && !$('#tab-mod').classList.contains('hidden')) {

@@ -6,12 +6,13 @@
 export const RATE_LIMIT_MS = 5000;
 
 export const ACTIONS = Object.freeze([
-  'hide', 'unhide', 'delete', 'suspend', 'unsuspend', 'mute', 'unmute', 'role', 'resolveReport',
+  'hide', 'unhide', 'delete', 'suspend', 'unsuspend', 'mute', 'unmute', 'role', 'resolveReport', 'approve', 'reject',
 ]);
 
 export const ACTION_LABELS = Object.freeze({
   hide: 'Hid', unhide: 'Unhid', delete: 'Deleted', suspend: 'Suspended', unsuspend: 'Lifted suspension of',
   mute: 'Muted', unmute: 'Unmuted', role: 'Changed role of', resolveReport: 'Resolved',
+  approve: 'Approved', reject: 'Rejected',
 });
 
 /** Durations offered when restricting someone. `null` ms = until lifted by hand. */
@@ -41,7 +42,7 @@ export function feedTarget(kind, id) {
   throw new Error(`Unknown kind: ${kind}`);
 }
 
-function logEntry(by, action, target, ts, note) {
+export function logEntry(by, action, target, ts, note) {
   if (!ACTIONS.includes(action)) throw new Error(`Unknown action: ${action}`);
   const e = { by, at: ts, action, target };
   if (note) e.note = String(note).slice(0, 500);

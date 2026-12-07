@@ -106,6 +106,7 @@
       <button role="tab" aria-selected="false" aria-controls="tab-discuss" data-tab="discuss">Discussion</button>
       <button role="tab" aria-selected="false" aria-controls="tab-todo" data-tab="todo">To-Do</button>
       <button role="tab" aria-selected="false" aria-controls="tab-pomo" data-tab="pomo">Pomodoro</button>
+      <button role="tab" aria-selected="false" aria-controls="tab-seniors" data-tab="seniors">Seniors</button>
       <button role="tab" aria-selected="false" aria-controls="tab-support" data-tab="support">Support</button>
       <button role="tab" aria-selected="false" aria-controls="tab-mod" data-tab="mod" id="navModeration" class="hidden">Moderation <span class="countBadge" id="modReportCount"></span></button>
     </nav>
@@ -177,6 +178,11 @@
       </div>
     </section>
 
+    <!-- Senior experience portal (M4) -->
+    <section id="tab-seniors" class="panel hidden" role="tabpanel">
+      <div id="seniorsBody"></div>
+    </section>
+
     <!-- Anonymous counselling (M3) -->
     <section id="tab-support" class="panel hidden" role="tabpanel">
       <div id="helpCard"></div>
@@ -187,6 +193,7 @@
     <section id="tab-mod" class="panel hidden" role="tabpanel">
       <div class="subtabs" role="tablist" aria-label="Moderation view">
         <button role="tab" aria-selected="true" data-modview="reports">Reports</button>
+        <button role="tab" aria-selected="false" data-modview="experiences">Experiences <span class="countBadge" id="modExpCount"></span></button>
         <button role="tab" aria-selected="false" data-modview="restrictions">Suspended and muted</button>
         <button role="tab" aria-selected="false" data-modview="log">Audit log</button>
         <button role="tab" aria-selected="false" data-modview="users" class="admin-only hidden">Users and roles</button>
@@ -197,6 +204,10 @@
       <div id="modView-reports" class="modView">
         <label class="check small"><input type="checkbox" id="modShowResolved"> Show resolved reports</label>
         <div id="modReports"></div>
+      </div>
+      <div id="modView-experiences" class="modView hidden">
+        <p class="dim small">Senior experiences waiting for approval. Check they don't name or shame other people, and contain no private information.</p>
+        <div id="modExperiences"></div>
       </div>
       <div id="modView-restrictions" class="modView hidden">
         <p class="dim small">To restrict someone, use the ⋯ menu on one of their messages or posts, or act on a report.</p>
