@@ -36,6 +36,20 @@ async function seedUser(uid, role) {
 }
 const latest = (d, path = 'rooms/general/messages', n = 100) => d.ref(path).orderByChild('createdAt').limitToLast(n).once('value');
 const msg = (uid, text = 'hello', name = uid) => ({ uid, name, text, createdAt: TS });
+let keyCounter = 0;
+/** Create a chat message or post the way the app does: one atomic update that also stamps rateLimit/{actor}. */
+const post = (actor, path, verified, item) => db(actor, verified).ref().update({
+  [`${path}/k${++keyCounter}`]: item,
+  [`rateLimit/${actor}`]: TS,
+});
+/** Moderator action the way the app does it: the record and its audit-log entry in one atomic update. */
+const logged = (actor, { action, target, path, value, logBy = actor, logAction = action, logTarget = target }) => {
+  const logId = `L${++keyCounter}`;
+  return db(actor).ref().update({
+    [`auditLog/${logId}`]: { by: logBy, at: TS, action: logAction, target: logTarget },
+    [path]: { ...value, logId },
+  });
+};
 
 // ------------------------------------------------------------------
 
@@ -125,6 +139,14 @@ describe('roles', () => {
     await assertFails(db('root').ref('roles/alice').set('superuser'));
     await assertFails(db('root').ref('roles/root').set('student'));
   });
+  it('admins can demote someone back to student (removing the entry) with a log entry', async () => {
+    await seed({ 'roles/alice': 'senior' });
+    await assertSucceeds(db('root').ref().update({
+      'auditLog/r1': { by: 'root', at: TS, action: 'role', target: 'user/alice', note: 'Set to student' },
+      'roles/alice': null,
+    }));
+    await assertFails(db('mod').ref('roles/mod').remove());
+  });
   it('users can read their own role only', async () => {
     await assertSucceeds(db('mod').ref('roles/mod').once('value'));
     await assertFails(db('alice').ref('roles/mod').once('value'));
@@ -152,25 +174,25 @@ describe('chat messages', () => {
   });
   it('unverified users cannot read or post', async () => {
     await assertFails(latest(db('alice', false)));
-    await assertFails(db('alice', false).ref('rooms/general/messages').push(msg('alice')));
+    await assertFails(post('alice', 'rooms/general/messages', false, msg('alice')));
   });
   it('users without a profile cannot post', async () => {
-    await assertFails(db('ghost').ref('rooms/general/messages').push(msg('ghost')));
+    await assertFails(post('ghost', 'rooms/general/messages', true, msg('ghost')));
   });
   it('a verified user can post as themselves', async () => {
-    await assertSucceeds(db('alice').ref('rooms/general/messages').push(msg('alice')));
+    await assertSucceeds(post('alice', 'rooms/general/messages', true, msg('alice')));
   });
   it('cannot impersonate: uid and name must match the signed-in user', async () => {
-    await assertFails(db('alice').ref('rooms/general/messages').push(msg('bob', 'hi', 'bob')));
-    await assertFails(db('alice').ref('rooms/general/messages').push(msg('alice', 'hi', 'bob')));
+    await assertFails(post('alice', 'rooms/general/messages', true, msg('bob', 'hi', 'bob')));
+    await assertFails(post('alice', 'rooms/general/messages', true, msg('alice', 'hi', 'bob')));
   });
   it('rejects empty, oversized, extra-field and client-timestamped messages', async () => {
     const d = db('alice');
-    await assertFails(d.ref('rooms/general/messages').push(msg('alice', '')));
-    await assertFails(d.ref('rooms/general/messages').push(msg('alice', 'x'.repeat(1001))));
-    await assertFails(d.ref('rooms/general/messages').push({ ...msg('alice'), isAdmin: true }));
-    await assertFails(d.ref('rooms/general/messages').push({ ...msg('alice'), createdAt: 1 }));
-    await assertFails(d.ref('rooms/other/messages').push(msg('alice')));
+    await assertFails(post('alice', 'rooms/general/messages', true, msg('alice', '')));
+    await assertFails(post('alice', 'rooms/general/messages', true, msg('alice', 'x'.repeat(1001))));
+    await assertFails(post('alice', 'rooms/general/messages', true, { ...msg('alice'), isAdmin: true }));
+    await assertFails(post('alice', 'rooms/general/messages', true, { ...msg('alice'), createdAt: 1 }));
+    await assertFails(post('alice', 'rooms/other/messages', true, msg('alice')));
   });
   it('the whole chat cannot be wiped or overwritten', async () => {
     await seed({ 'rooms/general/messages/m1': { uid: 'bob', name: 'bob', text: 'hi', createdAt: 1 } });
@@ -194,27 +216,27 @@ describe('chat messages', () => {
     await assertFails(db('alice').ref('rooms/general/messages/m1/votes/bob').set(true));
     await assertFails(db('alice').ref('rooms/general/messages/m1/votes/alice').set(5));
     await assertFails(db('alice').ref('rooms/general/messages/missing/votes/alice').set(true));
-    await assertFails(db('alice').ref('rooms/general/messages').push({ ...msg('alice'), votes: { bob: true, carol: true } }));
+    await assertFails(post('alice', 'rooms/general/messages', true, { ...msg('alice'), votes: { bob: true, carol: true } }));
   });
   it('only moderators can hide messages', async () => {
     await seed({ 'rooms/general/messages/m1': { uid: 'bob', name: 'bob', text: 'hi', createdAt: 1 } });
-    await assertFails(db('alice').ref('rooms/general/messages/m1/hidden').set({ by: 'alice', at: TS }));
-    await assertFails(db('mod').ref('rooms/general/messages/m1/hidden').set({ by: 'alice', at: TS }));
-    await assertSucceeds(db('mod').ref('rooms/general/messages/m1/hidden').set({ by: 'mod', at: TS }));
+    await assertFails(db('alice').ref('rooms/general/messages/m1/hidden').set({ by: 'alice', at: TS, logId: 'x' }));
+    await assertFails(db('mod').ref('rooms/general/messages/m1/hidden').set({ by: 'alice', at: TS, logId: 'x' }));
+    await assertSucceeds(logged('mod', { action: 'hide', target: 'rooms/general/messages/m1', path: 'rooms/general/messages/m1/hidden', value: { by: 'mod', at: TS } }));
   });
 });
 
 describe('discussion posts', () => {
   beforeEach(async () => { await seedUser('alice'); await seedUser('bob'); });
   it('allows long posts up to the limit, rejects beyond', async () => {
-    await assertSucceeds(db('alice').ref('posts').push(msg('alice', 'x'.repeat(4000))));
-    await assertFails(db('alice').ref('posts').push(msg('alice', 'x'.repeat(4001))));
+    await assertSucceeds(post('alice', 'posts', true, msg('alice', 'x'.repeat(4000))));
+    await assertFails(post('bob', 'posts', true, msg('bob', 'x'.repeat(4001))));
   });
   it('bounded reads only; no wipe; no impersonation', async () => {
     await assertSucceeds(latest(db('alice'), 'posts', 200));
     await assertFails(db('alice').ref('posts').once('value'));
     await assertFails(db('alice').ref('posts').set(null));
-    await assertFails(db('alice').ref('posts').push(msg('bob')));
+    await assertFails(post('alice', 'posts', true, msg('bob')));
   });
 });
 
@@ -228,6 +250,10 @@ describe('suspension and mute', () => {
     await seed({ 'rooms/general/messages/m1': { uid: 'bob', name: 'bob', text: 'hi', createdAt: 1 } });
   });
   const restriction = (by) => ({ reason: 'spam', by, at: TS });
+  const restrict = (actor, kind, uid, by = actor, extra = {}) => logged(actor, {
+    action: kind === 'suspended' ? 'suspend' : 'mute', target: `user/${uid}`,
+    path: `moderation/${kind}/${uid}`, value: { ...restriction(by), ...extra },
+  });
 
   it('students cannot suspend anyone, or lift their own suspension', async () => {
     await assertFails(db('alice').ref('moderation/suspended/bob').set(restriction('alice')));
@@ -235,29 +261,166 @@ describe('suspension and mute', () => {
     await assertFails(db('alice').ref('moderation/suspended/alice').remove());
   });
   it('moderators can restrict students but not other moderators or admins', async () => {
-    await assertSucceeds(db('mod').ref('moderation/suspended/alice').set(restriction('mod')));
-    await assertSucceeds(db('mod').ref('moderation/muted/bob').set(restriction('mod')));
-    await assertFails(db('mod').ref('moderation/suspended/mod2').set(restriction('mod')));
-    await assertFails(db('mod').ref('moderation/suspended/root').set(restriction('mod')));
-    await assertFails(db('mod').ref('moderation/suspended/alice').set(restriction('someoneElse')));
-    await assertSucceeds(db('root').ref('moderation/suspended/mod2').set(restriction('root')));
+    await assertSucceeds(restrict('mod', 'suspended', 'alice'));
+    await assertSucceeds(restrict('mod', 'muted', 'bob'));
+    await assertFails(restrict('mod', 'suspended', 'mod2'));
+    await assertFails(restrict('mod', 'suspended', 'root'));
+    await assertFails(restrict('mod', 'suspended', 'alice', 'someoneElse'));
+    await assertSucceeds(restrict('root', 'suspended', 'mod2'));
   });
   it('suspended users cannot post or vote, but keep private data', async () => {
     await seed({ 'moderation/suspended/alice': { reason: 'x', by: 'mod', at: 1 } });
-    await assertFails(db('alice').ref('rooms/general/messages').push(msg('alice')));
-    await assertFails(db('alice').ref('posts').push(msg('alice')));
+    await assertFails(post('alice', 'rooms/general/messages', true, msg('alice')));
+    await assertFails(post('alice', 'posts', true, msg('alice')));
     await assertFails(db('alice').ref('rooms/general/messages/m1/votes/alice').set(true));
     await assertSucceeds(db('alice').ref('userData/alice/todos').push({ text: 'study', done: false, createdAt: TS }));
     await assertSucceeds(db('alice').ref('moderation/suspended/alice').once('value'));
   });
   it('muted users cannot post but can still vote', async () => {
     await seed({ 'moderation/muted/alice': { reason: 'x', by: 'mod', at: 1 } });
-    await assertFails(db('alice').ref('rooms/general/messages').push(msg('alice')));
+    await assertFails(post('alice', 'rooms/general/messages', true, msg('alice')));
     await assertSucceeds(db('alice').ref('rooms/general/messages/m1/votes/alice').set(true));
   });
   it('restriction lists are visible to moderators, not students', async () => {
     await assertFails(db('alice').ref('moderation/suspended').once('value'));
     await assertSucceeds(db('mod').ref('moderation/suspended').once('value'));
+  });
+});
+
+describe('rate limit', () => {
+  beforeEach(async () => { await seedUser('alice'); await seedUser('bob'); });
+  it('a message or post must stamp rateLimit in the same write', async () => {
+    await assertFails(db('alice').ref('rooms/general/messages').push(msg('alice')));
+    await assertFails(db('alice').ref('posts').push(msg('alice')));
+  });
+  it('a second message within 5 seconds is refused, across chat and posts', async () => {
+    await assertSucceeds(post('alice', 'rooms/general/messages', true, msg('alice')));
+    await assertFails(post('alice', 'rooms/general/messages', true, msg('alice', 'again')));
+    await assertFails(post('alice', 'posts', true, msg('alice', 'again')));
+    await assertSucceeds(post('bob', 'posts', true, msg('bob')));
+  });
+  it('allows the next message once 5 seconds have passed', async () => {
+    await seed({ 'rateLimit/alice': Date.now() - 6000 });
+    await assertSucceeds(post('alice', 'rooms/general/messages', true, msg('alice')));
+  });
+  it('the stamp must be the server time and only your own', async () => {
+    await assertFails(db('alice').ref('rateLimit/alice').set(1));
+    await assertFails(db('alice').ref('rateLimit/bob').set(TS));
+    await assertFails(db('alice').ref('rateLimit/alice').remove());
+  });
+});
+
+describe('expiring restrictions', () => {
+  beforeEach(async () => { await seedUser('alice'); await seedUser('mod', 'moderator'); });
+  it('an expired suspension no longer blocks posting', async () => {
+    await seed({ 'moderation/suspended/alice': { reason: 'x', by: 'mod', at: 1, until: 2 } });
+    await assertSucceeds(post('alice', 'rooms/general/messages', true, msg('alice')));
+  });
+  it('a suspension or mute with a future end still blocks posting', async () => {
+    await seed({ 'moderation/muted/alice': { reason: 'x', by: 'mod', at: 1, until: Date.now() + 3600e3 } });
+    await assertFails(post('alice', 'posts', true, msg('alice')));
+  });
+  it('moderators can set an end time, but only in the future', async () => {
+    const r = (until) => logged('mod', {
+      action: 'suspend', target: 'user/alice', path: 'moderation/suspended/alice',
+      value: { reason: 'spam', by: 'mod', at: TS, until },
+    });
+    await assertFails(r(1));
+    await assertSucceeds(r(Date.now() + 86400e3));
+  });
+});
+
+describe('audit log', () => {
+  beforeEach(async () => {
+    await seedUser('alice');
+    await seedUser('mod', 'moderator');
+    await seedUser('mod2', 'moderator');
+    await seed({ 'posts/p1': { uid: 'alice', name: 'alice', text: 'hi', createdAt: 1 } });
+  });
+  const hide = (extra = {}) => ({ action: 'hide', target: 'posts/p1', path: 'posts/p1/hidden', value: { by: 'mod', at: TS }, ...extra });
+  it('hiding and restricting require a matching log entry in the same write', async () => {
+    await assertFails(db('mod').ref('posts/p1/hidden').set({ by: 'mod', at: TS }));
+    await assertFails(db('mod').ref('posts/p1/hidden').set({ by: 'mod', at: TS, logId: 'missing' }));
+    await assertFails(db('mod').ref('moderation/muted/alice').set({ reason: 'x', by: 'mod', at: TS }));
+    await assertFails(logged('mod', hide({ logAction: 'mute' })));
+    await assertFails(logged('mod', hide({ logTarget: 'posts/other' })));
+    await assertSucceeds(logged('mod', hide()));
+  });
+  it('a log entry must be by the signed-in moderator, with server time', async () => {
+    await assertFails(db('mod').ref('auditLog/a').set({ by: 'mod2', at: TS, action: 'hide', target: 'posts/p1' }));
+    await assertFails(db('mod').ref('auditLog/a').set({ by: 'mod', at: 1, action: 'hide', target: 'posts/p1' }));
+    await assertFails(db('mod').ref('auditLog/a').set({ by: 'mod', at: TS, action: 'nuke', target: 'posts/p1' }));
+    await assertSucceeds(db('mod').ref('auditLog/a').set({ by: 'mod', at: TS, action: 'delete', target: 'posts/p1', note: 'spam' }));
+  });
+  it('a moderator delete and its log entry go through as one write', async () => {
+    await assertSucceeds(db('mod').ref().update({
+      'auditLog/d1': { by: 'mod', at: TS, action: 'delete', target: 'posts/p1' },
+      'posts/p1': null,
+    }));
+  });
+  it('the log is append-only: entries cannot be edited or deleted, even by admins', async () => {
+    await seedUser('root', 'admin');
+    await seed({ 'auditLog/a': { by: 'mod', at: 1, action: 'hide', target: 'posts/p1' } });
+    await assertFails(db('mod').ref('auditLog/a/target').set('posts/other'));
+    await assertFails(db('mod').ref('auditLog/a').remove());
+    await assertFails(db('root').ref('auditLog/a').remove());
+    await assertFails(db('root').ref('auditLog').set(null));
+  });
+  it('students cannot read or write the log; moderators can read it', async () => {
+    await assertFails(db('alice').ref('auditLog/a').set({ by: 'alice', at: TS, action: 'hide', target: 'posts/p1' }));
+    await assertFails(db('alice').ref('auditLog').once('value'));
+    await assertSucceeds(db('mod').ref('auditLog').once('value'));
+  });
+});
+
+describe('reports', () => {
+  beforeEach(async () => {
+    await seedUser('alice');
+    await seedUser('bob');
+    await seedUser('mod', 'moderator');
+    await seed({
+      'posts/p1': { uid: 'bob', name: 'bob', text: 'rude', createdAt: 1 },
+      'rooms/general/messages/m1': { uid: 'bob', name: 'bob', text: 'spam', createdAt: 1 },
+    });
+  });
+  const report = (actor, fields = {}, verified = true) => db(actor, verified).ref().update({
+    [`reports/r${++keyCounter}`]: { by: actor, kind: 'post', targetId: 'p1', targetUid: 'bob', text: 'rude', reason: 'rude', createdAt: TS, ...fields },
+    [`rateLimit/${actor}`]: TS,
+  });
+  it('a verified user can report a post or a chat message', async () => {
+    await assertSucceeds(report('alice'));
+    await assertSucceeds(report('mod', { kind: 'chat', targetId: 'm1', text: 'spam' }));
+  });
+  it('rejects reports for missing items, wrong authors, impersonation, or unverified users', async () => {
+    await assertFails(report('alice', { targetId: 'nope' }));
+    await assertFails(report('alice', { targetUid: 'alice' }));
+    await assertFails(report('alice', { text: 'something bob never wrote' }));
+    await assertFails(report('alice', { by: 'bob' }));
+    await assertFails(report('alice', { kind: 'user' }));
+    await assertFails(report('alice', { reason: '' }));
+    await assertFails(report('alice', { extra: 1 }));
+    await assertFails(report('alice', {}, false));
+  });
+  it('reports are rate-limited like posts', async () => {
+    await assertSucceeds(report('alice'));
+    await assertFails(report('alice'));
+  });
+  it('only moderators can read reports, and a reporter cannot edit theirs', async () => {
+    await seed({ 'reports/r1': { by: 'alice', kind: 'post', targetId: 'p1', targetUid: 'bob', text: 'rude', reason: 'rude', createdAt: 1 } });
+    await assertFails(db('alice').ref('reports').once('value'));
+    await assertFails(db('alice').ref('reports/r1').once('value'));
+    await assertFails(db('alice').ref('reports/r1/reason').set('changed'));
+    await assertSucceeds(db('mod').ref('reports').orderByChild('createdAt').limitToLast(50).once('value'));
+  });
+  it('moderators resolve a report once, with a log entry', async () => {
+    await seed({ 'reports/r1': { by: 'alice', kind: 'post', targetId: 'p1', targetUid: 'bob', text: 'rude', reason: 'rude', createdAt: 1 } });
+    const resolve = (actor) => logged(actor, {
+      action: 'resolveReport', target: 'reports/r1', path: 'reports/r1/resolution',
+      value: { by: actor, at: TS, outcome: 'dismissed' },
+    });
+    await assertFails(resolve('alice'));
+    await assertSucceeds(resolve('mod'));
+    await assertFails(resolve('mod'));
   });
 });
 

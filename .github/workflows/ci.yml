@@ -1,0 +1,34 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      # The Database emulator used by the rules tests needs Java.
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - run: npm ci
+      - name: Rules file is up to date with scripts/build-rules.mjs
+        run: |
+          npm run rules:build
+          git diff --exit-code database.rules.json
+      - run: npm run test:unit
+      - run: npm run test:rules
+      - run: npm run build
+        env:
+          VITE_USE_EMULATORS: 'true'

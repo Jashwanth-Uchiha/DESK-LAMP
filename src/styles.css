@@ -129,6 +129,55 @@ input[type=checkbox]{ accent-color:var(--amber); }
 .themeDot{ width:22px; height:22px; border-radius:50%; cursor:pointer; border:2px solid transparent; padding:0; }
 .themeDot[aria-checked="true"]{ border-color:var(--text); }
 
+/* Item "⋯" menu (report, delete, moderator tools) */
+.itemMenu{ position:relative; flex-shrink:0; }
+.itemMenu summary{ list-style:none; cursor:pointer; color:var(--text-dim); padding:0 6px; border-radius:2px; font-size:.9rem; line-height:24px; }
+.itemMenu summary::-webkit-details-marker{ display:none; }
+.itemMenu summary:hover, .itemMenu[open] summary{ color:var(--text); background:var(--panel-2); }
+.itemMenuList{ position:absolute; right:0; top:26px; z-index:5; display:flex; flex-direction:column; min-width:150px; background:var(--panel); border:1px solid var(--line); border-radius:2px; box-shadow:0 4px 14px rgba(0,0,0,.35); }
+.msg.mine .itemMenuList{ right:auto; left:0; }
+.itemMenuList button{ background:none; border:none; color:var(--text); text-align:left; padding:8px 12px; cursor:pointer; font-size:.85rem; }
+.itemMenuList button:hover, .itemMenuList button:focus-visible{ background:var(--panel-2); }
+.metaRow{ display:flex; justify-content:space-between; align-items:center; gap:8px; }
+
+/* Dialog */
+.appDialog{ background:var(--panel); color:var(--text); border:1px solid var(--line); border-radius:2px; padding:20px; width:min(440px, 92vw); }
+.appDialog::backdrop{ background:rgba(0,0,0,.55); }
+.dlg-form{ display:flex; flex-direction:column; gap:6px; }
+.dlg-form h2{ font-size:1.15rem; font-weight:400; margin:0 0 4px; }
+.dlg-body{ margin:0 0 6px; font-size:.9rem; white-space:pre-wrap; overflow-wrap:anywhere; max-height:30vh; overflow-y:auto; }
+.dlg-form label{ font-size:.82rem; color:var(--text-dim); margin-top:6px; }
+.dlg-form textarea, .dlg-form select, .filterInput, .userTable select{ padding:9px 10px; background:var(--panel-2); border:1px solid var(--line); color:var(--text); border-radius:2px; font-family:inherit; font-size:.9rem; }
+.dlg-buttons{ display:flex; justify-content:flex-end; gap:8px; margin-top:10px; }
+.dlg-buttons button{ padding:9px 18px; font-size:.9rem; }
+.btn.danger{ background:var(--danger); color:#fff; }
+
+/* Moderation tab */
+.countBadge{ font-size:.7rem; background:var(--danger); color:#fff; border-radius:9px; padding:0 6px; margin-left:4px; }
+.countBadge:empty{ display:none; }
+.subtabs{ flex-wrap:wrap; }
+.check{ display:flex; gap:8px; align-items:center; margin-bottom:10px; }
+.modCard{ border-bottom:1px solid var(--line); padding:12px 0; }
+.modCard.resolved{ opacity:.65; }
+.modCard .meta{ font-size:.75rem; color:var(--amber-dim); }
+.modQuote{ margin:8px 0; padding:8px 12px; border-left:3px solid var(--amber-dim); background:var(--panel-2); white-space:pre-wrap; overflow-wrap:anywhere; font-size:.92rem; }
+.modActions{ display:flex; flex-wrap:wrap; gap:6px; margin-top:6px; }
+.modRow{ display:flex; gap:10px; align-items:center; padding:10px 0; border-bottom:1px solid var(--line); }
+.grow{ flex:1; min-width:0; }
+.tag{ font-size:.68rem; text-transform:uppercase; letter-spacing:1px; border:1px solid var(--line); color:var(--text-dim); padding:1px 6px; border-radius:9px; margin-left:8px; }
+.tag.suspended{ border-color:var(--danger); color:var(--danger); }
+.tag.muted{ border-color:var(--amber-dim); color:var(--amber); }
+.warnText{ color:var(--danger); }
+.logRow{ padding:7px 0; border-bottom:1px solid var(--line); font-size:.88rem; overflow-wrap:anywhere; }
+.filterInput{ width:100%; box-sizing:border-box; margin-bottom:10px; }
+.userTable{ width:100%; border-collapse:collapse; font-size:.88rem; }
+.userTable th{ text-align:left; font-weight:400; color:var(--text-dim); font-size:.75rem; border-bottom:1px solid var(--line); padding:6px 8px 6px 0; }
+.userTable td{ padding:7px 8px 7px 0; border-bottom:1px solid var(--line); vertical-align:middle; }
+#modUsers{ overflow-x:auto; }
+.statGrid{ display:grid; grid-template-columns:repeat(auto-fill, minmax(140px, 1fr)); gap:10px; margin-bottom:12px; }
+.statTile{ border:1px solid var(--line); padding:12px; border-radius:2px; background:var(--panel-2); }
+.statNum{ font-size:1.7rem; }
+
 @media (max-width:560px){
   .msg{ max-width:92%; }
   #pomoTime{ font-size:3.2rem; }

@@ -21,6 +21,7 @@ import {
   validateEmail, validatePassword, isValidRole,
 } from './lib/validation.js';
 import { authErrorMessage, isPermissionDenied } from './lib/errors.js';
+import { isRestrictionActive } from './lib/moderation.js';
 
 class UserFacingError extends Error {}
 export { UserFacingError };
@@ -104,12 +105,12 @@ export async function loadRole(uid) {
   }
 }
 
-/** Returns the suspension/mute record visible to the user, or null. */
+/** Returns the user's active suspension or mute record, or null. Expired ones are ignored, as in the rules. */
 export async function loadRestriction(uid) {
   for (const kind of ['suspended', 'muted']) {
     try {
       const snap = await get(ref(db, `moderation/${kind}/${uid}`));
-      if (snap.exists()) return { kind, ...snap.val() };
+      if (snap.exists() && isRestrictionActive(snap.val())) return { kind, ...snap.val() };
     } catch { /* not readable → treat as none */ }
   }
   return null;

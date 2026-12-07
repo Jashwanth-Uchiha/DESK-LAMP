@@ -1,6 +1,6 @@
 # Desk Lamp
 
-A student community and support platform. It started as the single-file `legacy/study-hub_10.html`. This is **Milestone 1: a secure foundation** with real authentication, roles and deny-by-default database rules. Chat, discussion, to-dos, Pomodoro, the streak heatmap and themes are kept and rebuilt on a safe data model.
+A student community and support platform. It started as the single-file `legacy/study-hub_10.html`. **Milestone 1** gave it a secure foundation: real authentication, roles and deny-by-default database rules, with chat, discussion, to-dos, Pomodoro, the streak heatmap and themes rebuilt on a safe data model. **Milestone 2** adds moderation and administration: reports, a moderator queue, an append-only audit log, expiring suspensions and mutes, rate limiting, and an admin view for users and roles.
 
 See [docs/AUDIT.md](docs/AUDIT.md) for the audit of the legacy app and the full milestone plan.
 
@@ -15,7 +15,20 @@ See [docs/AUDIT.md](docs/AUDIT.md) for the audit of the legacy app and the full 
 | Chat / Discussion | One record per message or post, one key per vote, server timestamps, realtime listeners instead of polling, bounded queries. Rules make records immutable; only the author or a moderator can delete. Email verification is required. |
 | To-dos / streak | Private to the owner (admins can't read them either). Streak increments use a transaction. The heatmap uses the **local** day (fixes the legacy IST off-by-one). The timer runs on wall-clock time (fixes drift in background tabs). |
 | Security hardening | No `innerHTML` with user data (fixes the legacy XSS). CSP and security headers on Hosting. No passwords stored by the app. No silent local-storage fallback. |
-| Not yet built | Admin dashboard, reports, audit log, anonymous counselling, senior portal, academic spaces, weekly goals, ML. See the plan in `docs/AUDIT.md`. |
+| Not yet built | Anonymous counselling, senior portal, academic spaces, weekly goals, ML. See the plan in `docs/AUDIT.md`. |
+
+## What's in Milestone 2
+
+| Area | Status |
+|---|---|
+| Reports | Any verified user can report a chat message or post from its ⋯ menu, with a reason. The report keeps a copy of the text as evidence. Only moderators and admins can read reports. |
+| Moderation tab | Shown to moderators and admins. **Reports** queue (hide, delete, mute or suspend the author, or dismiss, each closing the report), **Suspended and muted** list with Lift, and the **Audit log**. The ⋯ menu on every item also gives moderators Hide/Unhide, Delete, Mute author and Suspend author. |
+| Admin views | **Users and roles**: every account with roll number, join date, role picker and status. **Overview**: accounts, open reports, active restrictions, actions this week, accounts by role. |
+| Audit log | `auditLog/{id}` is append-only: nobody, not even an admin, can edit or delete an entry. Hiding, suspending, muting and resolving a report are **refused by the rules** unless the same write creates a matching log entry. Deletes, lifts and role changes are logged by the app in the same write, but the rules can't require it (see limitations). |
+| Expiring restrictions | Suspensions and mutes take an optional end time (1 hour to 30 days, or until lifted). The rules stop applying them after `until`, so nobody has to remember to lift them. |
+| Rate limiting | One message, post or report per user every 5 seconds, enforced by the rules through `rateLimit/{uid}`. The app tells the user how long to wait. |
+| Confirmations | Every moderator action and every delete asks for confirmation in a dialog. Hide, delete and restrictions ask for a reason, which goes into the log. |
+| Review fixes | Dependencies updated (Firebase 12, Vite 8, Vitest 4, firebase-tools 15). Source maps are no longer published with the site. GitHub Actions runs the unit tests, rules tests and build on every push and pull request. |
 
 ## Project layout
 
@@ -25,9 +38,14 @@ src/main.js             Boot and routing on auth state; mounts/unmounts features
 src/firebase.js         Firebase init from env vars; emulator wiring
 src/auth.js             Sign up/in/out, reset, verification, profile creation
 src/lib/                Pure helpers: validation, errors, dates, timer, dom, config
-src/features/           chat, discuss, todo, pomodoro (+ streak), theme, shared feed logic
+src/features/           chat, discuss, todo, pomodoro (+ streak), theme, shared feed logic,
+                        itemActions (⋯ menu), moderation (Moderation tab and admin views)
+src/lib/moderation.js   Builds the multi-path writes for every moderator action (pure, unit tested)
+src/lib/dialog.js       Confirmation dialog
 src/styles.css          All styling, theme tokens
-database.rules.json     Realtime Database security rules (the real enforcement)
+scripts/build-rules.mjs Generates database.rules.json (edit this, then npm run rules:build)
+database.rules.json     Realtime Database security rules (the real enforcement; generated)
+.github/workflows/      CI: unit tests, rules tests, build
 firebase.json           Rules, Hosting (+ CSP headers), emulator ports
 tests/unit/             Vitest unit tests (no emulator needed)
 tests/rules/            Security-rules tests against the Database emulator
@@ -37,7 +55,7 @@ docs/AUDIT.md           Audit, security findings, migration plan
 
 ## Requirements
 
-* Node.js 20 or newer
+* Node.js 20.19 or newer (22 recommended)
 * Java 11 or newer (only for the Firebase emulators and `npm run test:rules`)
 * A Firebase project (the free Spark plan is enough for Milestone 1)
 
@@ -75,7 +93,11 @@ npm run test:unit
 npm run test:rules
 ```
 
-`npm test` runs both. The rules tests start a Database emulator with `database.rules.json`, then check authentication, authorization, impersonation, privacy, moderation, validation and the "can't wipe the chat" cases.
+`npm test` runs both. The rules tests start a Database emulator with `database.rules.json`, then check authentication, authorization, impersonation, privacy, moderation, validation, the "can't wipe the chat" cases, rate limiting, reports, the audit log and expiring restrictions.
+
+### Changing the security rules
+
+`database.rules.json` is generated. Edit `scripts/build-rules.mjs`, then run `npm run rules:build` and the rules tests. CI fails if the two are out of sync.
 
 ## Firebase setup (real project)
 
@@ -101,7 +123,7 @@ npm run test:rules
    ```bash
    npm run deploy:rules
    ```
-8. **Bootstrap the first admin.** Sign up in the app. In **Authentication → Users**, copy your UID. Then in **Realtime Database → Data**, add `roles/<your-uid>` with the string value `admin`. The console bypasses security rules, so only project owners can do this. After that, admins can grant roles to others. M2 adds the UI for this; until then, use the console.
+8. **Bootstrap the first admin.** Sign up in the app. In **Authentication → Users**, copy your UID. Then in **Realtime Database → Data**, add `roles/<your-uid>` with the string value `admin`. The console bypasses security rules, so only project owners can do this. After that, admins grant roles to others in the app: Moderation → Users and roles.
 
 ### Restricting sign-up to college emails (optional)
 
@@ -113,7 +135,9 @@ The client hint alone is not security. To enforce it, add `&& auth.token.email.m
 npm run deploy
 ```
 
-This builds into `dist/` and deploys Hosting and the database rules. `firebase.json` adds a Content-Security-Policy, `X-Content-Type-Options`, `Referrer-Policy` and `Permissions-Policy` to every response. If you host somewhere else, copy those headers.
+This builds into `dist/` and deploys Hosting and the database rules.
+
+**Upgrading the live site from Milestone 1:** deploy Hosting and the rules together with `npm run deploy`. The new rules require the rate-limit stamp that only the new app writes, so a Milestone 1 page that is still open can't post until it is reloaded. Existing data needs no migration. `firebase.json` adds a Content-Security-Policy, `X-Content-Type-Options`, `Referrer-Policy` and `Permissions-Policy` to every response. If you host somewhere else, copy those headers.
 
 ## Environment variables
 
@@ -135,20 +159,26 @@ users/{uid}                    { displayName, rollNumber, createdAt }      owner
 publicProfiles/{uid}           { displayName }                             signed-in read (single), not listable
 rollIndex/{ROLL}               uid                                         admin read; first-claim write
 roles/{uid}                    "student"|"senior"|"counselor"|"moderator"|"admin"   admin write
-moderation/suspended/{uid}     { reason, by, at }                          moderator/admin write; self read
-moderation/muted/{uid}         { reason, by, at }
+moderation/suspended/{uid}     { reason, by, at, until?, logId }           moderator/admin write; self read
+moderation/muted/{uid}         { reason, by, at, until?, logId }
+rateLimit/{uid}                server time of the last message/post/report owner write, 5 s apart
 rooms/general/messages/{id}    { uid, name, text≤1000, createdAt, votes/{uid}:true, hidden? }
 posts/{id}                     { uid, name, text≤4000, createdAt, votes/{uid}:true, hidden? }
+  hidden = { by, at, logId }
+reports/{id}                   { by, kind: chat|post, targetId, targetUid, text, reason≤500, createdAt,
+                                 resolution?: { by, at, outcome: dismissed|actioned, logId } }   moderator read
+auditLog/{id}                  { by, at, action, target, note? }           moderator read; append-only
 userData/{uid}/todos/{id}      { text≤500, done, createdAt }               owner only
 userData/{uid}/streak/{YYYY-MM-DD}  integer 0–100                          owner only
 ```
 
 Known limitations, planned for later milestones:
 
-* **`hidden` hides content in the UI only.** RTDB rules can't filter individual children, so any verified user who queries the database can still read a hidden record. To actually remove content, a moderator deletes it. M2 adds a moderation queue and an audit log.
+* **`hidden` hides content in the UI only.** RTDB rules can't filter individual children, so any verified user who queries the database can still read a hidden record. To actually remove content, a moderator deletes it (the report keeps a copy for the record).
+* **Some moderator actions are logged by the app, not required by the rules.** RTDB rules can't attach a log id to a delete, or to a role (stored as a plain string), so deletes, lifts, unhides and role changes rely on the app writing the log entry. A moderator using the database directly could skip it. Cloud Functions (Blaze plan) would close this.
 * **Vote counts are computed in the browser** from the `votes` map. That's fine at class scale. At larger scale, move to Cloud Function counters.
 * **Roll numbers are first-come.** Someone could register another student's roll number before they do. An admin can delete the `rollIndex` entry. A verified roster import is planned.
-* **Suspension has no expiry yet.** A moderator removes it by hand.
+* **Remaining `npm audit` warnings** come from `@grpc/grpc-js`, which Firebase pulls in for Firestore on Node. Desk Lamp doesn't use Firestore and the browser bundle doesn't include it; the rest are in the firebase-tools CLI used for development only.
 
 ## Migrating from the legacy app
 
@@ -168,4 +198,7 @@ Known limitations, planned for later milestones:
 7. Sign up a second account with the same roll number. It should end on "Finish setting up" with an "already registered" error.
 8. Sign out, then use **Forgot password?** You see the same message whether or not the email exists.
 9. Untick "Keep me signed in", sign in, and close the tab. You're signed out when you reopen it.
-10. In the database console, add `moderation/muted/<uid>`. That user can no longer post (they get an error), but can still vote.
+10. As a moderator, mute a user from the ⋯ menu on one of their messages. On reload they see the banner, can't post, but can still vote.
+11. As a student, report a post from its ⋯ menu. As a moderator, the Moderation tab shows a count; hide it from the report. The report closes and the Audit log shows both entries.
+12. Send two chat messages quickly. The second one asks you to wait.
+13. As an admin, open Users and roles and make someone a moderator. After they reload, they see the Moderation tab but not the admin views.

@@ -1,12 +1,14 @@
 import { $, $$, h, setMsg, stateLine } from '../lib/dom.js';
 import { cleanText, LIMITS } from '../lib/validation.js';
 import { dbErrorMessage } from '../lib/errors.js';
-import { subscribeFeed, addItem, setVote, sortItems } from './feed.js';
+import { subscribeFeed, addItem, setVote, sortItems, markSent, secondsToWait } from './feed.js';
+import { itemMenu } from './itemActions.js';
 
 const PATH = 'posts';
 const LIMIT = 200;
 
-export function mountDiscuss({ db, user, profile, canPost }) {
+export function mountDiscuss(ctx) {
+  const { db, user, profile, canPost, restriction } = ctx;
   const list = $('#postList');
   const form = $('#postForm');
   const input = $('#postInput');
@@ -39,7 +41,9 @@ export function mountDiscuss({ db, user, profile, canPost }) {
           }, '▲'),
           h('div', { class: 'count' }, String(p.voteCount))),
         h('div', { class: 'body' },
-          h('div', { class: 'meta' }, `${p.name} · ${p.createdAt ? new Date(p.createdAt).toLocaleString() : 'just now'}`),
+          h('div', { class: 'metaRow' },
+            h('div', { class: 'meta' }, `${p.name} · ${p.createdAt ? new Date(p.createdAt).toLocaleString() : 'just now'}`),
+            itemMenu(ctx, 'post', p, (t, ok) => setMsg(msg, t, ok))),
           p.hidden ? h('div', { class: 'text dim' }, 'Hidden by a moderator') : h('div', { class: 'text' }, p.text)));
     }));
   }
@@ -54,14 +58,18 @@ export function mountDiscuss({ db, user, profile, canPost }) {
     e.preventDefault();
     const { value, error } = cleanText(input.value, LIMITS.postMax);
     if (error) { setMsg(msg, error); return; }
+    if (restriction) { setMsg(msg, `Your account is ${restriction.kind}, so you can't post right now. See the banner above.`); return; }
+    const wait = secondsToWait();
+    if (wait) { setMsg(msg, `Slow down: wait ${wait} s before posting again.`); return; }
     const btn = form.querySelector('button');
     btn.disabled = true;
     try {
       await addItem(db, PATH, { uid: user.uid, name: profile.displayName, text: value });
+      markSent();
       input.value = '';
       setMsg(msg, 'Posted.', true);
     } catch (err) {
-      setMsg(msg, dbErrorMessage(err, { denied: 'Your post was not published. Your account may be muted or suspended.' }));
+      setMsg(msg, dbErrorMessage(err, { denied: 'Your post was not published. Wait a few seconds and try again. If it keeps failing, your account may be muted or suspended.' }));
     } finally {
       btn.disabled = false;
     }
