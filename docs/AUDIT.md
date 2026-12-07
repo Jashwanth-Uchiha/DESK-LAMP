@@ -58,7 +58,7 @@ Milestones are delivered one at a time. Each ends with tests, a build and a revi
 | **M4 — Senior experience portal** *(done)* | Experience posts with an approval queue, filters, search, bookmarks, follow-up questions. | No |
 | **M5 — Academic community** *(done)* | Branch/year spaces, doubts with answers and accepted solutions, resource library (links; Storage needs the Blaze plan), mentorship, events and announcements, notifications, search. | No |
 | **M6 — Productivity upgrades** *(done)* | Weekly goals, learning progress, opt-in sharing. | No |
-| M7 — Optional ML service | Python + scikit-learn spam and duplicate detection that **flags for human review only**, with evaluation and documented limits. Recommendations and semantic search come later. | No |
+| **M7 — Optional ML service** *(done)* | Spam and duplicate detection that **flags for human review only**: in-app scoring when posting and a moderator "Scan recent", plus an offline Python + scikit-learn model whose results a moderator imports (no server needed on the Spark plan). Evaluation and limits in `ml/README.md`. Recommendations and semantic search come later. | No |
 
 ## 5. Data migration guidance
 

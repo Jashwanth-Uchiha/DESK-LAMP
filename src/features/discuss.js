@@ -64,7 +64,7 @@ export function mountDiscuss(ctx) {
     const btn = form.querySelector('button');
     btn.disabled = true;
     try {
-      await addItem(db, PATH, { uid: user.uid, name: profile.displayName, text: value });
+      await addItem(db, PATH, { uid: user.uid, name: profile.displayName, text: value, kind: 'post', recent: items });
       markSent();
       input.value = '';
       setMsg(msg, 'Posted.', true);

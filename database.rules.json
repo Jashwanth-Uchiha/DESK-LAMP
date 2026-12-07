@@ -266,6 +266,68 @@
         }
       }
     },
+    "autoFlags": {
+      ".read": "auth != null && (root.child('roles').child(auth.uid).val() === 'moderator' || root.child('roles').child(auth.uid).val() === 'admin')",
+      ".indexOn": [
+        "createdAt"
+      ],
+      "$fid": {
+        ".write": "auth != null && auth.token.email_verified === true && !data.exists() && newData.exists() && newData.child('by').val() === auth.uid && ((newData.child('source').val() === 'author' && newData.child('targetUid').val() === auth.uid && root.child('publicProfiles').child(auth.uid).exists() && !(root.child('moderation').child('suspended').child(auth.uid).exists() && (!root.child('moderation').child('suspended').child(auth.uid).child('until').exists() || root.child('moderation').child('suspended').child(auth.uid).child('until').val() > now)) && !(root.child('moderation').child('muted').child(auth.uid).exists() && (!root.child('moderation').child('muted').child(auth.uid).child('until').exists() || root.child('moderation').child('muted').child(auth.uid).child('until').val() > now)) && newData.parent().parent().child('rateLimit').child(auth.uid).val() === now) || (newData.child('source').val().matches(/^(scan|model)$/) && (root.child('roles').child(auth.uid).val() === 'moderator' || root.child('roles').child(auth.uid).val() === 'admin')))",
+        ".validate": "newData.hasChildren(['kind', 'targetId', 'targetUid', 'text', 'score', 'reasons', 'source', 'by', 'createdAt']) && $fid === newData.child('kind').val() + '_' + newData.child('targetId').val()",
+        "kind": {
+          ".validate": "(data.exists() && newData.val() === data.val()) || (!data.exists() && newData.isString() && newData.val().matches(/^(chat|post)$/))"
+        },
+        "targetId": {
+          ".validate": "(data.exists() && newData.val() === data.val()) || (!data.exists() && newData.isString() && newData.val().matches(/^[-_A-Za-z0-9]{1,40}$/) && ((newData.parent().child('kind').val() === 'post' && newData.parent().parent().parent().child('posts').child(newData.val()).exists()) || (newData.parent().child('kind').val() === 'chat' && newData.parent().parent().parent().child('rooms').child('general').child('messages').child(newData.val()).exists())))"
+        },
+        "targetUid": {
+          ".validate": "(data.exists() && newData.val() === data.val()) || (!data.exists() && newData.isString() && ((newData.parent().child('kind').val() === 'post' && newData.parent().parent().parent().child('posts').child(newData.parent().child('targetId').val()).child('uid').val() === newData.val()) || (newData.parent().child('kind').val() === 'chat' && newData.parent().parent().parent().child('rooms').child('general').child('messages').child(newData.parent().child('targetId').val()).child('uid').val() === newData.val())))"
+        },
+        "text": {
+          ".validate": "(data.exists() && newData.val() === data.val()) || (!data.exists() && newData.isString() && ((newData.parent().child('kind').val() === 'post' && newData.parent().parent().parent().child('posts').child(newData.parent().child('targetId').val()).child('text').val() === newData.val()) || (newData.parent().child('kind').val() === 'chat' && newData.parent().parent().parent().child('rooms').child('general').child('messages').child(newData.parent().child('targetId').val()).child('text').val() === newData.val())))"
+        },
+        "score": {
+          ".validate": "(data.exists() && newData.val() === data.val()) || (!data.exists() && newData.isNumber() && newData.val() >= 0 && newData.val() <= 100)"
+        },
+        "reasons": {
+          ".validate": "(data.exists() && newData.val() === data.val()) || (!data.exists() && newData.isString() && newData.val().length >= 1 && newData.val().length <= 200)"
+        },
+        "matchId": {
+          ".validate": "(data.exists() && newData.val() === data.val()) || (!data.exists() && newData.isString() && newData.val().matches(/^[-_A-Za-z0-9]{1,40}$/))"
+        },
+        "source": {
+          ".validate": "(data.exists() && newData.val() === data.val()) || (!data.exists() && newData.isString() && newData.val().matches(/^(author|scan|model)$/))"
+        },
+        "by": {
+          ".validate": "(data.exists() && newData.val() === data.val()) || (!data.exists() && newData.val() === auth.uid)"
+        },
+        "createdAt": {
+          ".validate": "(data.exists() && newData.val() === data.val()) || (!data.exists() && newData.val() === now)"
+        },
+        "resolution": {
+          ".write": "auth != null && auth.token.email_verified === true && data.parent().exists() && !data.exists() && (root.child('roles').child(auth.uid).val() === 'moderator' || root.child('roles').child(auth.uid).val() === 'admin')",
+          ".validate": "newData.hasChildren(['by', 'at', 'outcome', 'logId'])",
+          "by": {
+            ".validate": "newData.val() === auth.uid"
+          },
+          "at": {
+            ".validate": "newData.val() === now"
+          },
+          "outcome": {
+            ".validate": "newData.isString() && newData.val().matches(/^(dismissed|actioned)$/)"
+          },
+          "logId": {
+            ".validate": "newData.isString() && newData.parent().parent().parent().parent().child('auditLog').child(newData.val()).child('by').val() === auth.uid && newData.parent().parent().parent().parent().child('auditLog').child(newData.val()).child('at').val() === now && newData.parent().parent().parent().parent().child('auditLog').child(newData.val()).child('action').val().matches(/^(reviewFlag)$/) && newData.parent().parent().parent().parent().child('auditLog').child(newData.val()).child('target').val() === 'autoFlags/' + $fid"
+          },
+          "$other": {
+            ".validate": false
+          }
+        },
+        "$other": {
+          ".validate": false
+        }
+      }
+    },
     "auditLog": {
       ".read": "auth != null && (root.child('roles').child(auth.uid).val() === 'moderator' || root.child('roles').child(auth.uid).val() === 'admin')",
       ".indexOn": [
@@ -281,7 +343,7 @@
           ".validate": "newData.val() === now"
         },
         "action": {
-          ".validate": "newData.isString() && newData.val().matches(/^(hide|unhide|delete|suspend|unsuspend|mute|unmute|role|resolveReport|approve|reject)$/)"
+          ".validate": "newData.isString() && newData.val().matches(/^(hide|unhide|delete|suspend|unsuspend|mute|unmute|role|resolveReport|approve|reject|reviewFlag)$/)"
         },
         "target": {
           ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 200"

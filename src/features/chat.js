@@ -85,7 +85,7 @@ export function mountChat(ctx) {
     const btn = form.querySelector('button');
     btn.disabled = true;
     try {
-      await addItem(db, PATH, { uid: user.uid, name: profile.displayName, text: value });
+      await addItem(db, PATH, { uid: user.uid, name: profile.displayName, text: value, kind: 'chat', recent: items });
       markSent();
       input.value = '';
       setMsg(msg, '');

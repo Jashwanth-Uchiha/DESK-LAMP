@@ -4,6 +4,7 @@
 
 import { ref, query, orderByChild, limitToLast, onValue, push, set, remove, update, serverTimestamp } from 'firebase/database';
 import { createItemUpdate, rateLimitWait } from '../lib/moderation.js';
+import { assess, flagId, flagRecord } from '../lib/spam.js';
 
 /** Subscribe to the newest `limit` items at `path`. Returns an unsubscribe function. */
 export function subscribeFeed(db, path, limit, onItems, onError) {
@@ -36,10 +37,20 @@ export function sortItems(items, mode) {
   return copy;
 }
 
-/** One atomic write: the item plus the rateLimit stamp the rules require. */
-export function addItem(db, path, { uid, name, text }) {
+/**
+ * One atomic write: the item plus the rateLimit stamp the rules require. If the text looks
+ * like spam or repeats a recent item in `recent`, a flag for moderators goes in the same
+ * write. The item is still posted: only a moderator decides what happens to it.
+ */
+export function addItem(db, path, { uid, name, text, kind, recent = [] }) {
   const key = push(ref(db, path)).key; // generates an id locally; nothing is written yet
-  return update(ref(db), createItemUpdate({ path, key, uid, name, text, ts: serverTimestamp() }));
+  const ts = serverTimestamp();
+  const updates = createItemUpdate({ path, key, uid, name, text, ts });
+  const assessment = kind ? assess(text, recent) : null;
+  if (assessment) {
+    updates[`autoFlags/${flagId(kind, key)}`] = flagRecord({ kind, targetId: key, targetUid: uid, text, assessment, source: 'author', by: uid, ts });
+  }
+  return update(ref(db), updates);
 }
 
 export function setVote(db, path, itemId, uid, on) {
