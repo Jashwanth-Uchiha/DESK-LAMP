@@ -87,6 +87,10 @@
       <h1>Desk Lamp</h1>
       <div class="topbar-right">
         <div class="themeRow" id="themeRow" role="radiogroup" aria-label="Theme"></div>
+        <div class="bellWrap">
+          <button type="button" class="btn-ghost bell hidden" id="bell" aria-label="Notifications" aria-expanded="false" aria-controls="bellPanel">🔔 <span class="countBadge" id="bellCount"></span></button>
+          <div id="bellPanel" class="bellPanel hidden" role="region" aria-label="Notifications"></div>
+        </div>
         <span class="who" id="whoami"></span>
         <span class="role-badge hidden" id="roleBadge"></span>
         <button type="button" class="btn-ghost" data-action="signout">Sign out</button>
@@ -100,12 +104,14 @@
       <span id="verifyMsg" class="dim"></span>
     </div>
     <div id="suspendedBanner" class="banner warn hidden" role="status"></div>
+    <div id="announceBar" class="hidden" role="status"></div>
 
     <nav class="tabs" role="tablist" aria-label="Sections">
       <button role="tab" aria-selected="true" aria-controls="tab-chat" data-tab="chat">Chat</button>
       <button role="tab" aria-selected="false" aria-controls="tab-discuss" data-tab="discuss">Discussion</button>
       <button role="tab" aria-selected="false" aria-controls="tab-todo" data-tab="todo">To-Do</button>
       <button role="tab" aria-selected="false" aria-controls="tab-pomo" data-tab="pomo">Pomodoro</button>
+      <button role="tab" aria-selected="false" aria-controls="tab-community" data-tab="community">Community</button>
       <button role="tab" aria-selected="false" aria-controls="tab-seniors" data-tab="seniors">Seniors</button>
       <button role="tab" aria-selected="false" aria-controls="tab-support" data-tab="support">Support</button>
       <button role="tab" aria-selected="false" aria-controls="tab-mod" data-tab="mod" id="navModeration" class="hidden">Moderation <span class="countBadge" id="modReportCount"></span></button>
@@ -176,6 +182,11 @@
         <div class="heatmap" id="heatmap" role="img" aria-label="Focus sessions per day for the past year"></div>
         <div class="heatMonths" id="heatMonths" aria-hidden="true"></div>
       </div>
+    </section>
+
+    <!-- Academic community (M5) -->
+    <section id="tab-community" class="panel hidden" role="tabpanel">
+      <div id="communityBody"></div>
     </section>
 
     <!-- Senior experience portal (M4) -->

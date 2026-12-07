@@ -11,6 +11,7 @@ import { cleanText } from '../lib/validation.js';
 import {
   CATEGORIES, categoryLabel, LIMITS, parseTags, validateExperience, filterExperiences, submitUpdate, questionUpdate,
 } from '../lib/experiences.js';
+import { experienceNotification } from '../lib/community.js';
 import { markSent, secondsToWait } from './feed.js';
 import { isModRole } from './itemActions.js';
 
@@ -153,7 +154,14 @@ export function mountSeniors({ db, user, profile, role, canPost }) {
     if (wait) { setMsg(qMsg, `Wait ${wait} s and try again.`); return; }
     try {
       const key = push(ref(db, `experienceQuestions/${openId}`)).key;
-      await update(ref(db), questionUpdate({ eid: openId, key, uid: user.uid, name: profile.displayName, text: t.value, ts: serverTimestamp() }));
+      const u = questionUpdate({ eid: openId, key, uid: user.uid, name: profile.displayName, text: t.value, ts: serverTimestamp() });
+      const exp = items.find((x) => x.id === openId);
+      if (exp && exp.uid !== user.uid) {
+        u[`notifications/${exp.uid}/${push(ref(db, `notifications/${exp.uid}`)).key}`] = experienceNotification({
+          kind: 'question', text: `${profile.displayName} asked about "${exp.title}"`.slice(0, 200), eid: openId, ts: serverTimestamp(),
+        });
+      }
+      await update(ref(db), u);
       markSent(); qInput.value = ''; setMsg(qMsg, '');
     } catch (e2) { setMsg(qMsg, dbErrorMessage(e2, { denied: 'Could not post. Wait a few seconds; muted accounts cannot ask.' })); }
   });
@@ -215,7 +223,15 @@ export function mountSeniors({ db, user, profile, role, canPost }) {
                 ev.preventDefault();
                 const t = cleanText(answerInput.value, LIMITS.answerMax);
                 if (t.error) { setMsg(qMsg, t.error); return; }
-                try { await set(ref(db, `experienceQuestions/${openId}/${q.id}/answer`), { text: t.value, at: serverTimestamp() }); }
+                const u = { [`experienceQuestions/${openId}/${q.id}/answer`]: { text: t.value, at: serverTimestamp() } };
+                if (q.uid !== user.uid && !secondsToWait()) {
+                  // Tell the asker. The notification needs a rate-limit stamp in the same write.
+                  u[`rateLimit/${user.uid}`] = serverTimestamp();
+                  u[`notifications/${q.uid}/${push(ref(db, `notifications/${q.uid}`)).key}`] = experienceNotification({
+                    kind: 'qanswer', text: `${e?.name || 'The author'} answered your question on "${e?.title || 'an experience'}"`.slice(0, 200), eid: openId, ts: serverTimestamp(),
+                  });
+                }
+                try { await update(ref(db), u); if (u[`rateLimit/${user.uid}`]) markSent(); }
                 catch (e2) { setMsg(qMsg, dbErrorMessage(e2)); }
               },
             }, answerInput, h('button', { type: 'submit', class: 'btn-ghost' }, 'Answer'))
@@ -240,7 +256,14 @@ export function mountSeniors({ db, user, profile, role, canPost }) {
   ].filter(Boolean));
   root.replaceChildren(listView, detail);
 
-  return () => { unsubs.forEach((u) => u()); qUnsub?.(); };
+  // Opened from a notification: "seniors:{experienceId}"
+  function onNavigate(ev) {
+    const { tab, parts } = ev.detail || {};
+    if (tab === 'seniors' && parts[0]) openExp(parts[0]);
+  }
+  window.addEventListener('desklamp:navigate', onNavigate);
+
+  return () => { unsubs.forEach((u) => u()); qUnsub?.(); window.removeEventListener('desklamp:navigate', onNavigate); };
 }
 
 /** Moderation sub-view: pending experiences. Mounted from moderation.js. */
