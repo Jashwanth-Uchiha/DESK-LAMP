@@ -13,6 +13,8 @@ import {
   resolveUpdate, untilFor, isRestrictionActive, summarize,
 } from '../lib/moderation.js';
 import { isModRole } from './itemActions.js';
+import { mountExperienceQueue } from './seniors.js';
+import { reviewUpdate } from '../lib/experiences.js';
 
 const when = (ms) => (typeof ms === 'number' ? new Date(ms).toLocaleString() : '');
 
@@ -119,6 +121,9 @@ export function mountModeration({ db, user, role }) {
         ? h('p', { class: 'small dim' }, `${r.resolution.outcome === 'dismissed' ? 'Dismissed' : 'Actioned'} by `, nameOf(r.resolution.by), ` · ${when(r.resolution.at)}`)
         : actions);
   }
+
+  // ---------------- Senior experiences awaiting approval ----------------
+  unsubs.push(mountExperienceQueue({ db, user }, $('#modExperiences'), say, logId, reviewUpdate));
 
   // ---------------- Restrictions ----------------
   const restrictBox = $('#modRestrictions');

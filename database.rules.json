@@ -281,7 +281,7 @@
           ".validate": "newData.val() === now"
         },
         "action": {
-          ".validate": "newData.isString() && newData.val().matches(/^(hide|unhide|delete|suspend|unsuspend|mute|unmute|role|resolveReport)$/)"
+          ".validate": "newData.isString() && newData.val().matches(/^(hide|unhide|delete|suspend|unsuspend|mute|unmute|role|resolveReport|approve|reject)$/)"
         },
         "target": {
           ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 200"
@@ -291,6 +291,109 @@
         },
         "$other": {
           ".validate": false
+        }
+      }
+    },
+    "experiences": {
+      ".read": "auth != null && auth.token.email_verified === true && (query.limitToLast <= 200 || query.limitToFirst <= 200) && ((query.orderByChild === 'status' && query.equalTo === 'approved') || (query.orderByChild === 'status' && (root.child('roles').child(auth.uid).val() === 'moderator' || root.child('roles').child(auth.uid).val() === 'admin')) || (query.orderByChild === 'uid' && query.equalTo === auth.uid))",
+      ".indexOn": [
+        "status",
+        "uid"
+      ],
+      "$eid": {
+        ".write": "auth != null && auth.token.email_verified === true && ((!data.exists() && (root.child('roles').child(auth.uid).val() === 'senior' || root.child('roles').child(auth.uid).val() === 'admin') && root.child('publicProfiles').child(auth.uid).exists() && !(root.child('moderation').child('suspended').child(auth.uid).exists() && (!root.child('moderation').child('suspended').child(auth.uid).child('until').exists() || root.child('moderation').child('suspended').child(auth.uid).child('until').val() > now)) && !(root.child('moderation').child('muted').child(auth.uid).exists() && (!root.child('moderation').child('muted').child(auth.uid).child('until').exists() || root.child('moderation').child('muted').child(auth.uid).child('until').val() > now)) && newData.parent().parent().child('rateLimit').child(auth.uid).val() === now) || (data.exists() && !newData.exists() && (data.child('uid').val() === auth.uid || (root.child('roles').child(auth.uid).val() === 'moderator' || root.child('roles').child(auth.uid).val() === 'admin'))))",
+        ".validate": "newData.hasChildren(['uid', 'name', 'title', 'body', 'category', 'gradYear', 'status', 'createdAt'])",
+        "uid": {
+          ".validate": "(data.exists() && newData.val() === data.val()) || (!data.exists() && newData.val() === auth.uid)"
+        },
+        "name": {
+          ".validate": "(data.exists() && newData.val() === data.val()) || (!data.exists() && newData.val() === root.child('publicProfiles').child(auth.uid).child('displayName').val())"
+        },
+        "title": {
+          ".validate": "(data.exists() && newData.val() === data.val()) || (!data.exists() && newData.isString() && newData.val().length >= 3 && newData.val().length <= 120)"
+        },
+        "body": {
+          ".validate": "(data.exists() && newData.val() === data.val()) || (!data.exists() && newData.isString() && newData.val().length >= 20 && newData.val().length <= 8000)"
+        },
+        "category": {
+          ".validate": "(data.exists() && newData.val() === data.val()) || (!data.exists() && newData.isString() && newData.val().matches(/^(placement|internship|higher-studies|campus-life|exams|other)$/))"
+        },
+        "gradYear": {
+          ".validate": "(data.exists() && newData.val() === data.val()) || (!data.exists() && newData.isNumber() && newData.val() >= 1990 && newData.val() <= 2100 && newData.val() % 1 === 0)"
+        },
+        "tags": {
+          "$tag": {
+            ".validate": "$tag.matches(/^[a-z0-9-]{1,30}$/) && newData.val() === true"
+          }
+        },
+        "createdAt": {
+          ".validate": "(data.exists() && newData.val() === data.val()) || (!data.exists() && newData.val() === now)"
+        },
+        "status": {
+          ".write": "auth != null && data.exists() && (root.child('roles').child(auth.uid).val() === 'moderator' || root.child('roles').child(auth.uid).val() === 'admin')",
+          ".validate": "newData.isString() && ((!data.exists() && newData.val() === 'pending') || (data.exists() && newData.val().matches(/^(approved|rejected)$/) && newData.parent().child('review').child('by').val() === auth.uid && newData.parent().child('review').child('outcome').val() === newData.val()))"
+        },
+        "review": {
+          ".write": "auth != null && data.parent().exists() && (root.child('roles').child(auth.uid).val() === 'moderator' || root.child('roles').child(auth.uid).val() === 'admin')",
+          ".validate": "newData.hasChildren(['by', 'at', 'outcome', 'logId'])",
+          "by": {
+            ".validate": "newData.val() === auth.uid"
+          },
+          "at": {
+            ".validate": "newData.val() === now"
+          },
+          "outcome": {
+            ".validate": "newData.isString() && newData.val().matches(/^(approved|rejected)$/)"
+          },
+          "note": {
+            ".validate": "newData.isString() && newData.val().length <= 500"
+          },
+          "logId": {
+            ".validate": "newData.isString() && newData.parent().parent().parent().parent().child('auditLog').child(newData.val()).child('by').val() === auth.uid && newData.parent().parent().parent().parent().child('auditLog').child(newData.val()).child('at').val() === now && newData.parent().parent().parent().parent().child('auditLog').child(newData.val()).child('action').val().matches(/^(approve|reject)$/) && newData.parent().parent().parent().parent().child('auditLog').child(newData.val()).child('target').val() === 'experiences/' + $eid"
+          },
+          "$other": {
+            ".validate": false
+          }
+        },
+        "$other": {
+          ".validate": false
+        }
+      }
+    },
+    "experienceQuestions": {
+      "$eid": {
+        ".read": "auth != null && auth.token.email_verified === true && (root.child('experiences').child($eid).child('status').val() === 'approved' || root.child('experiences').child($eid).child('uid').val() === auth.uid || (root.child('roles').child(auth.uid).val() === 'moderator' || root.child('roles').child(auth.uid).val() === 'admin'))",
+        "$qid": {
+          ".write": "auth != null && auth.token.email_verified === true && ((!data.exists() && root.child('experiences').child($eid).child('status').val() === 'approved' && root.child('publicProfiles').child(auth.uid).exists() && !(root.child('moderation').child('suspended').child(auth.uid).exists() && (!root.child('moderation').child('suspended').child(auth.uid).child('until').exists() || root.child('moderation').child('suspended').child(auth.uid).child('until').val() > now)) && !(root.child('moderation').child('muted').child(auth.uid).exists() && (!root.child('moderation').child('muted').child(auth.uid).child('until').exists() || root.child('moderation').child('muted').child(auth.uid).child('until').val() > now)) && newData.parent().parent().parent().child('rateLimit').child(auth.uid).val() === now) || (data.exists() && !newData.exists() && (data.child('uid').val() === auth.uid || (root.child('roles').child(auth.uid).val() === 'moderator' || root.child('roles').child(auth.uid).val() === 'admin'))))",
+          ".validate": "newData.hasChildren(['uid', 'name', 'text', 'createdAt'])",
+          "uid": {
+            ".validate": "(data.exists() && newData.val() === data.val()) || (!data.exists() && newData.val() === auth.uid)"
+          },
+          "name": {
+            ".validate": "(data.exists() && newData.val() === data.val()) || (!data.exists() && newData.val() === root.child('publicProfiles').child(auth.uid).child('displayName').val())"
+          },
+          "text": {
+            ".validate": "(data.exists() && newData.val() === data.val()) || (!data.exists() && newData.isString() && newData.val().length >= 1 && newData.val().length <= 1000)"
+          },
+          "createdAt": {
+            ".validate": "(data.exists() && newData.val() === data.val()) || (!data.exists() && newData.val() === now)"
+          },
+          "answer": {
+            ".write": "auth != null && data.parent().exists() && root.child('experiences').child($eid).child('uid').val() === auth.uid && !(root.child('moderation').child('suspended').child(auth.uid).exists() && (!root.child('moderation').child('suspended').child(auth.uid).child('until').exists() || root.child('moderation').child('suspended').child(auth.uid).child('until').val() > now))",
+            ".validate": "newData.hasChildren(['text', 'at'])",
+            "text": {
+              ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 2000"
+            },
+            "at": {
+              ".validate": "newData.val() === now"
+            },
+            "$other": {
+              ".validate": false
+            }
+          },
+          "$other": {
+            ".validate": false
+          }
         }
       }
     },
@@ -419,6 +522,11 @@
             "$other": {
               ".validate": false
             }
+          }
+        },
+        "bookmarks": {
+          "$eid": {
+            ".validate": "newData.val() === true"
           }
         },
         "counselling": {

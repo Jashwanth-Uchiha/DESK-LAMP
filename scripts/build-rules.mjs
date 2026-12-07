@@ -203,10 +203,77 @@ const rules = {
       '.validate': "newData.hasChildren(['by', 'at', 'action', 'target'])",
       by: { '.validate': 'newData.val() === auth.uid' },
       at: { '.validate': 'newData.val() === now' },
-      action: { '.validate': 'newData.isString() && newData.val().matches(/^(hide|unhide|delete|suspend|unsuspend|mute|unmute|role|resolveReport)$/)' },
+      action: { '.validate': 'newData.isString() && newData.val().matches(/^(hide|unhide|delete|suspend|unsuspend|mute|unmute|role|resolveReport|approve|reject)$/)' },
       target: { '.validate': 'newData.isString() && newData.val().length >= 1 && newData.val().length <= 200' },
       note: { '.validate': 'newData.isString() && newData.val().length <= 500' },
       $other: { '.validate': false },
+    },
+  },
+
+  // Senior experience portal (M4). Seniors submit; moderators approve before anyone else sees it.
+  experiences: {
+    // RTDB can't filter children in rules, so every read must be one of these queries.
+    '.read': `auth != null && auth.token.email_verified === true && (query.limitToLast <= 200 || query.limitToFirst <= 200) && (`
+      + "(query.orderByChild === 'status' && query.equalTo === 'approved')"
+      + ` || (query.orderByChild === 'status' && ${IS_MOD})`
+      + " || (query.orderByChild === 'uid' && query.equalTo === auth.uid))",
+    '.indexOn': ['status', 'uid'],
+    $eid: {
+      '.write': `auth != null && auth.token.email_verified === true && (`
+        + `(!data.exists() && (${ROLE} === 'senior' || ${IS_ADMIN}) && root.child('publicProfiles').child(auth.uid).exists() && ${NOT_SUSPENDED} && ${NOT_MUTED} && ${rateOk(2)})`
+        + ` || (data.exists() && !newData.exists() && (data.child('uid').val() === auth.uid || ${IS_MOD})))`,
+      '.validate': "newData.hasChildren(['uid', 'name', 'title', 'body', 'category', 'gradYear', 'status', 'createdAt'])",
+      uid: { '.validate': keep('newData.val() === auth.uid') },
+      name: { '.validate': keep("newData.val() === root.child('publicProfiles').child(auth.uid).child('displayName').val()") },
+      title: { '.validate': keep('newData.isString() && newData.val().length >= 3 && newData.val().length <= 120') },
+      body: { '.validate': keep('newData.isString() && newData.val().length >= 20 && newData.val().length <= 8000') },
+      category: { '.validate': keep('newData.isString() && newData.val().matches(/^(placement|internship|higher-studies|campus-life|exams|other)$/)') },
+      gradYear: { '.validate': keep('newData.isNumber() && newData.val() >= 1990 && newData.val() <= 2100 && newData.val() % 1 === 0') },
+      tags: {
+        $tag: { '.validate': "$tag.matches(/^[a-z0-9-]{1,30}$/) && newData.val() === true" },
+      },
+      createdAt: { '.validate': keep('newData.val() === now') },
+      status: {
+        // Created as 'pending'; only a moderator moves it, together with a review record.
+        '.write': `auth != null && data.exists() && ${IS_MOD}`,
+        '.validate': "newData.isString() && ((!data.exists() && newData.val() === 'pending') || (data.exists() && newData.val().matches(/^(approved|rejected)$/) && newData.parent().child('review').child('by').val() === auth.uid && newData.parent().child('review').child('outcome').val() === newData.val()))",
+      },
+      review: {
+        '.write': `auth != null && data.parent().exists() && ${IS_MOD}`,
+        '.validate': "newData.hasChildren(['by', 'at', 'outcome', 'logId'])",
+        by: { '.validate': 'newData.val() === auth.uid' },
+        at: { '.validate': 'newData.val() === now' },
+        outcome: { '.validate': 'newData.isString() && newData.val().matches(/^(approved|rejected)$/)' },
+        note: { '.validate': 'newData.isString() && newData.val().length <= 500' },
+        logId: { '.validate': logOk(4, 'approve|reject', "'experiences/' + $eid") },
+        $other: { '.validate': false },
+      },
+      $other: { '.validate': false },
+    },
+  },
+
+  // Follow-up questions on approved experiences; only the experience's author answers.
+  experienceQuestions: {
+    $eid: {
+      '.read': `auth != null && auth.token.email_verified === true && (root.child('experiences').child($eid).child('status').val() === 'approved' || root.child('experiences').child($eid).child('uid').val() === auth.uid || ${IS_MOD})`,
+      $qid: {
+        '.write': `auth != null && auth.token.email_verified === true && (`
+          + `(!data.exists() && root.child('experiences').child($eid).child('status').val() === 'approved' && root.child('publicProfiles').child(auth.uid).exists() && ${NOT_SUSPENDED} && ${NOT_MUTED} && ${rateOk(3)})`
+          + ` || (data.exists() && !newData.exists() && (data.child('uid').val() === auth.uid || ${IS_MOD})))`,
+        '.validate': "newData.hasChildren(['uid', 'name', 'text', 'createdAt'])",
+        uid: { '.validate': keep('newData.val() === auth.uid') },
+        name: { '.validate': keep("newData.val() === root.child('publicProfiles').child(auth.uid).child('displayName').val()") },
+        text: { '.validate': keep('newData.isString() && newData.val().length >= 1 && newData.val().length <= 1000') },
+        createdAt: { '.validate': keep('newData.val() === now') },
+        answer: {
+          '.write': `auth != null && data.parent().exists() && root.child('experiences').child($eid).child('uid').val() === auth.uid && ${NOT_SUSPENDED}`,
+          '.validate': "newData.hasChildren(['text', 'at'])",
+          text: { '.validate': 'newData.isString() && newData.val().length >= 1 && newData.val().length <= 2000' },
+          at: { '.validate': 'newData.val() === now' },
+          $other: { '.validate': false },
+        },
+        $other: { '.validate': false },
+      },
     },
   },
 
@@ -301,6 +368,10 @@ const rules = {
           createdAt: { '.validate': 'newData.isNumber() && newData.val() <= now' },
           $other: { '.validate': false },
         },
+      },
+      // Bookmarked experiences (private)
+      bookmarks: {
+        $eid: { '.validate': 'newData.val() === true' },
       },
       // Ids of this user's counselling sessions, so they can find them again (private).
       counselling: {

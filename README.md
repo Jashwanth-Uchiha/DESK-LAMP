@@ -15,7 +15,7 @@ See [docs/AUDIT.md](docs/AUDIT.md) for the audit of the legacy app and the full 
 | Chat / Discussion | One record per message or post, one key per vote, server timestamps, realtime listeners instead of polling, bounded queries. Rules make records immutable; only the author or a moderator can delete. Email verification is required. |
 | To-dos / streak | Private to the owner (admins can't read them either). Streak increments use a transaction. The heatmap uses the **local** day (fixes the legacy IST off-by-one). The timer runs on wall-clock time (fixes drift in background tabs). |
 | Security hardening | No `innerHTML` with user data (fixes the legacy XSS). CSP and security headers on Hosting. No passwords stored by the app. No silent local-storage fallback. |
-| Not yet built | Senior portal, academic spaces, weekly goals, ML. See the plan in `docs/AUDIT.md`. |
+| Not yet built | academic spaces, weekly goals, ML. See the plan in `docs/AUDIT.md`. |
 
 ## What's in Milestone 2
 
@@ -35,11 +35,25 @@ See [docs/AUDIT.md](docs/AUDIT.md) for the audit of the legacy app and the full 
 | Area | Status |
 |---|---|
 | Requests | In the **Support** tab, a student describes what's on their mind (and optionally a preferred time). They get a random pseudonym such as "Calm Heron 42". |
-| Anonymity | The link from a conversation to the student is stored in `counselling/owners/{sid}`, which only that student can read. Counselors see the pseudonym only, unless the student presses **Share my name**. Moderators and admins can't read counselling data at all. |
+| Anonymity | The link from a conversation to the student is stored in `userData/{uid}/bookmarks/{eid}      true                                   owner only
+experiences/{eid}              { uid, name, title, body, category, gradYear, tags?, status: pending|approved|rejected,
+                                 createdAt, review?: { by, at, outcome, note?, logId } }
+                               read only via queries: status==approved (everyone), status==* (moderators), uid==me
+experienceQuestions/{eid}/{qid}  { uid, name, text, createdAt, answer?: { text, at } }  (answer: experience author only)
+counselling/owners/{sid}`, which only that student can read. Counselors see the pseudonym only, unless the student presses **Share my name**. Moderators and admins can't read counselling data at all. |
 | Counselors | Users with the `counselor` role see the queue, **Take request** (first come), chat with the student, and set their availability and hours, which students see. |
 | Ending | Either side can end a conversation. Ended conversations are read-only. |
 | Safeguarding | An always-visible **Need help right now?** panel lists 112 and Tele-MANAS (14416). Either side can flag **urgent help**, which shows the panel inside the conversation. Set `VITE_CAMPUS_HELP` to add your college's own contact. |
 | Before launch | Agree a safeguarding procedure with your counselling staff: what a counselor does when a student is at risk, and who they contact. The app can't identify an anonymous student, by design. |
+
+## What's in Milestone 4: senior experience portal
+
+| Area | Status |
+|---|---|
+| Sharing | Users with the `senior` role (or admins) use **Seniors → Share your experience**: title, category (placement, internship, higher studies, campus life, exams, other), graduation year, tags and the story. |
+| Approval | New experiences are **pending** and invisible to everyone but the author and moderators. Moderators approve or reject them under **Moderation → Experiences**. A rejection carries a note the author sees. Every decision is in the audit log; the rules require it. |
+| Finding | Search across title, story, author, tags and year; filter by category; **Save** (bookmark) and show saved only. Bookmarks are private. |
+| Questions | Anyone verified can ask a follow-up question on a published experience. Only its author can answer. Askers and moderators can delete questions. |
 
 ## Project layout
 
@@ -220,3 +234,4 @@ Known limitations, planned for later milestones:
 12. Send two chat messages quickly. The second one asks you to wait.
 13. As an admin, open Users and roles and make someone a moderator. After they reload, they see the Moderation tab but not the admin views.
 14. As a student, open Support and request a counselor. As a `counselor` (set the role in Users and roles), take the request and reply. The student sees the counselor's name; the counselor sees only the pseudonym until the student shares their name.
+15. As a `senior`, share an experience. It shows "Waiting for approval". As a moderator, approve it under Moderation → Experiences. Students can now find it by search, save it and ask a question, which the senior answers.

@@ -211,6 +211,28 @@ input[type=checkbox]{ accent-color:var(--amber); }
 .cMsg.mine .cText{ background:var(--mine); }
 .warnBtn{ border-color:var(--danger); color:var(--danger); }
 
+/* Seniors / experiences */
+.filterRow{ display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin:16px 0 6px; }
+.filterRow .filterInput{ flex:1; min-width:200px; margin:0; width:auto; }
+.filterRow select, .stack select{ padding:9px 10px; background:var(--panel-2); border:1px solid var(--line); color:var(--text); border-radius:2px; font-family:inherit; }
+.filterRow .check{ margin:0; }
+.expCard{ padding:14px 0; border-bottom:1px solid var(--line); }
+.expHead{ display:flex; justify-content:space-between; align-items:flex-start; gap:10px; }
+.expTitle{ background:none; border:none; padding:0; color:var(--text); font-family:inherit; font-size:1.05rem; text-align:left; cursor:pointer; }
+.expTitle:hover{ color:var(--amber); text-decoration:underline; }
+.expExcerpt{ margin:6px 0; font-size:.9rem; color:var(--text-dim); white-space:pre-wrap; overflow-wrap:anywhere; }
+.tagRow{ display:flex; flex-wrap:wrap; gap:4px; }
+.tagRow .tag{ margin-left:0; }
+.tag.pending{ border-color:var(--amber-dim); color:var(--amber); }
+.tag.approved{ border-color:var(--green); color:var(--green); }
+.tag.rejected{ border-color:var(--danger); color:var(--danger); }
+.expH2{ font-size:1.3rem; font-weight:400; margin:10px 0 4px; }
+.expH3{ font-size:1rem; font-weight:400; margin:6px 0 0; }
+.expBody{ white-space:pre-wrap; overflow-wrap:anywhere; line-height:1.6; margin:14px 0; }
+.qaRow{ padding:10px 0; border-bottom:1px solid var(--line); }
+.qText{ margin:2px 0 6px; white-space:pre-wrap; overflow-wrap:anywhere; }
+.qAnswer{ border-left:3px solid var(--green); padding:4px 10px; font-size:.9rem; white-space:pre-wrap; overflow-wrap:anywhere; margin-bottom:4px; }
+
 @media (max-width:560px){
   .msg{ max-width:92%; }
   #pomoTime{ font-size:3.2rem; }
