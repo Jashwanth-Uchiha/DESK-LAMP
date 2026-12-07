@@ -9,6 +9,7 @@ import { mountChat } from './features/chat.js';
 import { mountDiscuss } from './features/discuss.js';
 import { mountTodo } from './features/todo.js';
 import { mountPomodoro } from './features/pomodoro.js';
+import { mountModeration } from './features/moderation.js';
 
 const VIEWS = ['config', 'loading', 'auth', 'profile', 'main'];
 function showView(name) { VIEWS.forEach((v) => show($(`#view-${v}`), v === name)); }
@@ -119,6 +120,10 @@ function wireStaticUi() {
     show($('#chatRoomView'), v === 'room');
     show($('#chatTrendView'), v === 'trending');
   });
+  // Moderation sub-views
+  wireTabs($$('[data-modview]'), 'modview', (v) => {
+    $$('.modView').forEach((el) => show(el, el.id === `modView-${v}`));
+  });
   // Discussion sort tabs (aria state only; discuss.js listens for the value)
   wireTabs($$('[data-sort]'), 'sort', () => {});
   // Pomodoro mode buttons manage their own aria-checked in pomodoro.js
@@ -160,14 +165,20 @@ async function route(user) {
   setMsg($('#verifyMsg'), '');
   const banner = $('#suspendedBanner');
   if (restriction) {
+    const ends = typeof restriction.until === 'number' ? ` It ends ${new Date(restriction.until).toLocaleString()}.` : '';
     banner.textContent = restriction.kind === 'suspended'
-      ? `Your account is suspended: ${restriction.reason}. You can still use your private tasks and timer.`
-      : `Your account is muted: ${restriction.reason}. You can read but not post.`;
+      ? `Your account is suspended: ${restriction.reason}.${ends} You can still use your private tasks and timer.`
+      : `Your account is muted: ${restriction.reason}.${ends} You can read and vote but not post.`;
   }
   show(banner, !!restriction);
 
-  const ctx = { db, user, profile, role, canPost: verified };
+  const ctx = { db, user, profile, role, restriction, canPost: verified };
   unmounts = [mountChat(ctx), mountDiscuss(ctx), mountTodo(ctx), mountPomodoro(ctx)];
+  // Moderation needs a verified email (moderator writes are checked against it in the rules).
+  unmounts.push(verified ? mountModeration(ctx) : mountModeration({ ...ctx, role: 'student' }));
+  if ($('#navModeration').classList.contains('hidden') && !$('#tab-mod').classList.contains('hidden')) {
+    $('nav.tabs [data-tab=chat]').click(); // the Moderation tab was open but this user can't use it
+  }
   showView('main');
 }
 

@@ -1,12 +1,14 @@
 import { $, h, setMsg, stateLine, colorFor, initials } from '../lib/dom.js';
 import { cleanText, LIMITS } from '../lib/validation.js';
 import { dbErrorMessage } from '../lib/errors.js';
-import { subscribeFeed, addItem, setVote, sortItems } from './feed.js';
+import { subscribeFeed, addItem, setVote, sortItems, markSent, secondsToWait } from './feed.js';
+import { itemMenu } from './itemActions.js';
 
 const PATH = 'rooms/general/messages';
 const LIMIT = 100;
 
-export function mountChat({ db, user, profile, canPost }) {
+export function mountChat(ctx) {
+  const { db, user, profile, canPost, restriction } = ctx;
   const log = $('#chatLog');
   const trend = $('#chatTrendView');
   const form = $('#chatForm');
@@ -50,7 +52,8 @@ export function mountChat({ db, user, profile, canPost }) {
             m.hidden
               ? h('div', { class: 'bubble removed' }, 'Hidden by a moderator')
               : h('div', { class: 'bubble' }, m.text),
-            m.hidden ? null : voteButton(m, '▲')),
+            m.hidden ? null : voteButton(m, '▲'),
+            itemMenu(ctx, 'chat', m, (t, ok) => setMsg(msg, t, ok))),
           h('div', { class: 'votes' }, `${m.voteCount} lift${m.voteCount === 1 ? '' : 's'}`)));
     }));
     if (pinnedToBottom) log.scrollTop = log.scrollHeight;
@@ -76,15 +79,19 @@ export function mountChat({ db, user, profile, canPost }) {
     e.preventDefault();
     const { value, error } = cleanText(input.value, LIMITS.chatMax);
     if (error) { setMsg(msg, error); return; }
+    if (restriction) { setMsg(msg, `Your account is ${restriction.kind}, so you can't post right now. See the banner above.`); return; }
+    const wait = secondsToWait();
+    if (wait) { setMsg(msg, `Slow down: wait ${wait} s before sending again.`); return; }
     const btn = form.querySelector('button');
     btn.disabled = true;
     try {
       await addItem(db, PATH, { uid: user.uid, name: profile.displayName, text: value });
+      markSent();
       input.value = '';
       setMsg(msg, '');
       pinnedToBottom = true;
     } catch (err) {
-      setMsg(msg, dbErrorMessage(err, { denied: 'Your message was not sent. Your account may be muted or suspended.' }));
+      setMsg(msg, dbErrorMessage(err, { denied: 'Your message was not sent. Wait a few seconds and try again. If it keeps failing, your account may be muted or suspended.' }));
     } finally {
       btn.disabled = false;
       input.focus();

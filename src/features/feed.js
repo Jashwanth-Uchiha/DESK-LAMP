@@ -2,7 +2,8 @@
 // Each item is its own record (push id), so concurrent writes never clobber each other,
 // and each vote is its own key (votes/{uid}: true), so voting is conflict-free.
 
-import { ref, query, orderByChild, limitToLast, onValue, push, set, remove, serverTimestamp } from 'firebase/database';
+import { ref, query, orderByChild, limitToLast, onValue, push, set, remove, update, serverTimestamp } from 'firebase/database';
+import { createItemUpdate, rateLimitWait } from '../lib/moderation.js';
 
 /** Subscribe to the newest `limit` items at `path`. Returns an unsubscribe function. */
 export function subscribeFeed(db, path, limit, onItems, onError) {
@@ -35,11 +36,19 @@ export function sortItems(items, mode) {
   return copy;
 }
 
+/** One atomic write: the item plus the rateLimit stamp the rules require. */
 export function addItem(db, path, { uid, name, text }) {
-  return push(ref(db, path), { uid, name, text, createdAt: serverTimestamp() });
+  const key = push(ref(db, path)).key; // generates an id locally; nothing is written yet
+  return update(ref(db), createItemUpdate({ path, key, uid, name, text, ts: serverTimestamp() }));
 }
 
 export function setVote(db, path, itemId, uid, on) {
   const r = ref(db, `${path}/${itemId}/votes/${uid}`);
   return on ? set(r, true) : remove(r);
 }
+
+// The rules refuse a second message, post or report within RATE_LIMIT_MS. Track the
+// last successful send so the UI can say "wait N seconds" instead of a generic error.
+let lastSentAt = 0;
+export function markSent(now = Date.now()) { lastSentAt = now; }
+export function secondsToWait(now = Date.now()) { return Math.ceil(rateLimitWait(lastSentAt, now) / 1000); }

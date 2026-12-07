@@ -1,0 +1,239 @@
+// Generates database.rules.json. RTDB rules have no functions, so the same checks
+// (is moderator, is restricted, rate limit, audit-log link) would otherwise be pasted
+// by hand dozens of times. Edit this file, then run: npm run rules:build
+import { writeFileSync } from 'node:fs';
+
+const OUT = process.argv[2] || 'database.rules.json';
+
+const ROLE = "root.child('roles').child(auth.uid).val()";
+const IS_MOD = `(${ROLE} === 'moderator' || ${ROLE} === 'admin')`;
+const IS_ADMIN = `${ROLE} === 'admin'`;
+
+/** A suspension/mute counts while it exists and has no `until`, or `until` is in the future. */
+const active = (kind) => {
+  const r = `root.child('moderation').child('${kind}').child(auth.uid)`;
+  return `(${r}.exists() && (!${r}.child('until').exists() || ${r}.child('until').val() > now))`;
+};
+const NOT_SUSPENDED = `!${active('suspended')}`;
+const NOT_MUTED = `!${active('muted')}`;
+
+/** newData moved up `n` levels, i.e. the root *after* this write when n is the node's depth. */
+const up = (n) => `newData${'.parent()'.repeat(n)}`;
+
+/** The same atomic update must stamp rateLimit/{uid} with `now` (its own rule enforces the gap). */
+const rateOk = (depth) => `${up(depth)}.child('rateLimit').child(auth.uid).val() === now`;
+
+/** The same atomic update must create an audit-log entry by this user, now, for this action and target. */
+const logOk = (depth, actions, target) => {
+  const log = `${up(depth)}.child('auditLog').child(newData.val())`;
+  return `newData.isString() && ${log}.child('by').val() === auth.uid && ${log}.child('at').val() === now`
+    + ` && ${log}.child('action').val().matches(/^(${actions})$/) && ${log}.child('target').val() === ${target}`;
+};
+
+const RATE_LIMIT_MS = 5000;
+
+/** Chat message or discussion post. `depth` = parent() hops from the item to the root. */
+function feedItem({ depth, max, target, extraCreate = '' }) {
+  return {
+    '.write': `auth != null && auth.token.email_verified === true${extraCreate} && (`
+      + `(!data.exists() && newData.child('uid').val() === auth.uid && root.child('publicProfiles').child(auth.uid).exists()`
+      + ` && ${NOT_SUSPENDED} && ${NOT_MUTED} && ${rateOk(depth)})`
+      + ` || (data.exists() && !newData.exists() && (data.child('uid').val() === auth.uid || ${IS_MOD})))`,
+    '.validate': "newData.hasChildren(['uid', 'name', 'text', 'createdAt'])",
+    uid: { '.validate': '(data.exists() && newData.val() === data.val()) || (!data.exists() && newData.val() === auth.uid)' },
+    name: { '.validate': "(data.exists() && newData.val() === data.val()) || (!data.exists() && newData.isString() && newData.val() === root.child('publicProfiles').child(auth.uid).child('displayName').val())" },
+    text: { '.validate': `(data.exists() && newData.val() === data.val()) || (!data.exists() && newData.isString() && newData.val().length >= 1 && newData.val().length <= ${max})` },
+    createdAt: { '.validate': '(data.exists() && newData.val() === data.val()) || (!data.exists() && newData.val() === now)' },
+    votes: {
+      $voter: {
+        '.write': `auth != null && auth.token.email_verified === true && $voter === auth.uid && data.parent().parent().exists() && root.child('publicProfiles').child(auth.uid).exists() && ${NOT_SUSPENDED}`,
+        '.validate': 'newData.val() === true && $voter === auth.uid',
+      },
+    },
+    hidden: {
+      '.write': `auth != null && auth.token.email_verified === true && data.parent().exists() && ${IS_MOD}`,
+      '.validate': `newData.hasChildren(['by', 'at', 'logId']) && ${IS_MOD}`,
+      by: { '.validate': 'newData.val() === auth.uid' },
+      at: { '.validate': 'newData.val() === now' },
+      logId: { '.validate': logOk(depth + 2, 'hide', target) },
+      $other: { '.validate': false },
+    },
+    $other: { '.validate': false },
+  };
+}
+
+function restriction(kind) {
+  const target = "root.child('roles').child($uid).val()";
+  return {
+    '.read': `auth != null && ${IS_MOD}`,
+    $uid: {
+      '.read': 'auth != null && auth.uid === $uid',
+      '.write': `auth != null && auth.uid !== $uid && (${IS_ADMIN} || (${ROLE} === 'moderator' && ${target} !== 'moderator' && ${target} !== 'admin'))`,
+      '.validate': "newData.hasChildren(['reason', 'by', 'at', 'logId'])",
+      reason: { '.validate': 'newData.isString() && newData.val().length >= 1 && newData.val().length <= 500' },
+      by: { '.validate': 'newData.val() === auth.uid' },
+      at: { '.validate': 'newData.val() === now' },
+      until: { '.validate': 'newData.isNumber() && newData.val() > now' },
+      logId: { '.validate': logOk(4, kind === 'suspended' ? 'suspend' : 'mute', "'user/' + $uid") },
+      $other: { '.validate': false },
+    },
+  };
+}
+
+const FEED_READ = "auth != null && auth.token.email_verified === true && query.orderByChild === 'createdAt' && query.limitToLast <= 200";
+const keep = (expr) => `(data.exists() && newData.val() === data.val()) || (!data.exists() && ${expr})`;
+/** The reported item at kind/targetId, followed by `tail` (e.g. ".exists()"). */
+const reportTarget = (id, tail) => `((newData.parent().child('kind').val() === 'post' && root.child('posts').child(${id})${tail})`
+  + ` || (newData.parent().child('kind').val() === 'chat' && root.child('rooms').child('general').child('messages').child(${id})${tail}))`;
+
+const rules = {
+  '.read': false,
+  '.write': false,
+
+  // Private identity record (owner + admins only)
+  users: {
+    '.read': `auth != null && ${IS_ADMIN}`,
+    $uid: {
+      '.read': 'auth != null && auth.uid === $uid',
+      '.write': 'auth != null && auth.uid === $uid && newData.exists()',
+      '.validate': "newData.hasChildren(['displayName', 'rollNumber', 'createdAt'])",
+      displayName: { '.validate': 'newData.isString() && newData.val().length >= 1 && newData.val().length <= 40 && !newData.val().matches(/.*[<>].*/)' },
+      rollNumber: { '.validate': "newData.isString() && newData.val().matches(/^[A-Z0-9-]{3,20}$/) && (!data.exists() || data.val() === newData.val()) && newData.parent().parent().parent().child('rollIndex').child(newData.val()).val() === $uid" },
+      createdAt: { '.validate': 'newData.isNumber() && ((data.exists() && newData.val() === data.val()) || (!data.exists() && newData.val() === now))' },
+      $other: { '.validate': false },
+    },
+  },
+
+  // Public profile: display name only. Readable one at a time, not listable
+  publicProfiles: {
+    $uid: {
+      '.read': 'auth != null',
+      '.write': 'auth != null && auth.uid === $uid && newData.exists()',
+      '.validate': "newData.hasChildren(['displayName'])",
+      displayName: { '.validate': "newData.isString() && newData.val() === newData.parent().parent().parent().child('users').child($uid).child('displayName').val()" },
+      $other: { '.validate': false },
+    },
+  },
+
+  // Roll number -> uid. One account per roll number
+  rollIndex: {
+    $roll: {
+      '.read': `auth != null && ${IS_ADMIN}`,
+      '.write': `auth != null && ((!data.exists() && newData.val() === auth.uid && newData.parent().parent().child('users').child(auth.uid).child('rollNumber').val() === $roll) || ${IS_ADMIN})`,
+      '.validate': 'newData.isString()',
+    },
+  },
+
+  // Roles: admin-managed. Missing entry = student
+  roles: {
+    '.read': `auth != null && ${IS_ADMIN}`,
+    $uid: {
+      '.read': 'auth != null && auth.uid === $uid',
+      '.write': `auth != null && auth.uid !== $uid && ${IS_ADMIN}`,
+      '.validate': 'newData.isString() && newData.val().matches(/^(student|senior|counselor|moderator|admin)$/)',
+    },
+  },
+
+  // Account restrictions. Optional `until` makes them expire on their own.
+  moderation: { suspended: restriction('suspended'), muted: restriction('muted') },
+
+  // Last time this user created a message, post or report. Writes must be RATE_LIMIT_MS apart.
+  rateLimit: {
+    $uid: {
+      '.read': 'auth != null && auth.uid === $uid',
+      '.write': 'auth != null && auth.uid === $uid && newData.exists()',
+      '.validate': `newData.isNumber() && newData.val() === now && (!data.exists() || data.val() <= now - ${RATE_LIMIT_MS})`,
+    },
+  },
+
+  // Chat: one record per message; only the 'general' room for now
+  rooms: {
+    $roomId: {
+      messages: {
+        '.read': `${FEED_READ} && $roomId === 'general'`,
+        '.indexOn': ['createdAt'],
+        $mid: feedItem({ depth: 4, max: 1000, target: "'rooms/' + $roomId + '/messages/' + $mid", extraCreate: " && $roomId === 'general'" }),
+      },
+    },
+  },
+
+  // Discussion posts: same model as chat, longer text
+  posts: {
+    '.read': FEED_READ,
+    '.indexOn': ['createdAt'],
+    $pid: feedItem({ depth: 2, max: 4000, target: "'posts/' + $pid" }),
+  },
+
+  // Reports from users; moderators read and resolve them
+  reports: {
+    '.read': `auth != null && ${IS_MOD}`,
+    '.indexOn': ['createdAt'],
+    $rid: {
+      '.write': `auth != null && auth.token.email_verified === true && !data.exists() && newData.child('by').val() === auth.uid && root.child('publicProfiles').child(auth.uid).exists() && ${NOT_SUSPENDED} && ${rateOk(2)}`,
+      '.validate': "newData.hasChildren(['by', 'kind', 'targetId', 'targetUid', 'text', 'reason', 'createdAt'])",
+      by: { '.validate': keep('newData.val() === auth.uid') },
+      kind: { '.validate': keep('newData.isString() && newData.val().matches(/^(chat|post)$/)') },
+      targetId: { '.validate': keep(`newData.isString() && newData.val().matches(/^[-_A-Za-z0-9]{1,40}$/) && ${reportTarget('newData.val()', '.exists()')}`) },
+      targetUid: { '.validate': keep(`newData.isString() && ${reportTarget("newData.parent().child('targetId').val()", ".child('uid').val() === newData.val()")}`) },
+      // Copy of the reported text, so moderators see it (single items aren't readable) and keep it as evidence.
+      text: { '.validate': keep(`newData.isString() && ${reportTarget("newData.parent().child('targetId').val()", ".child('text').val() === newData.val()")}`) },
+      reason: { '.validate': keep('newData.isString() && newData.val().length >= 1 && newData.val().length <= 500') },
+      createdAt: { '.validate': keep('newData.val() === now') },
+      resolution: {
+        '.write': `auth != null && data.parent().exists() && !data.exists() && ${IS_MOD}`,
+        '.validate': "newData.hasChildren(['by', 'at', 'outcome', 'logId'])",
+        by: { '.validate': 'newData.val() === auth.uid' },
+        at: { '.validate': 'newData.val() === now' },
+        outcome: { '.validate': 'newData.isString() && newData.val().matches(/^(dismissed|actioned)$/)' },
+        logId: { '.validate': logOk(4, 'resolveReport', "'reports/' + $rid") },
+        $other: { '.validate': false },
+      },
+      $other: { '.validate': false },
+    },
+  },
+
+  // Append-only log of moderator and admin actions
+  auditLog: {
+    '.read': `auth != null && ${IS_MOD}`,
+    '.indexOn': ['at'],
+    $lid: {
+      '.write': `auth != null && !data.exists() && newData.exists() && ${IS_MOD}`,
+      '.validate': "newData.hasChildren(['by', 'at', 'action', 'target'])",
+      by: { '.validate': 'newData.val() === auth.uid' },
+      at: { '.validate': 'newData.val() === now' },
+      action: { '.validate': 'newData.isString() && newData.val().matches(/^(hide|unhide|delete|suspend|unsuspend|mute|unmute|role|resolveReport)$/)' },
+      target: { '.validate': 'newData.isString() && newData.val().length >= 1 && newData.val().length <= 200' },
+      note: { '.validate': 'newData.isString() && newData.val().length <= 500' },
+      $other: { '.validate': false },
+    },
+  },
+
+  // Private productivity data: owner only
+  userData: {
+    $uid: {
+      '.read': 'auth != null && auth.uid === $uid',
+      '.write': 'auth != null && auth.uid === $uid',
+      todos: {
+        $tid: {
+          '.validate': "newData.hasChildren(['text', 'done', 'createdAt'])",
+          text: { '.validate': 'newData.isString() && newData.val().length >= 1 && newData.val().length <= 500' },
+          done: { '.validate': 'newData.isBoolean()' },
+          createdAt: { '.validate': 'newData.isNumber() && newData.val() <= now' },
+          $other: { '.validate': false },
+        },
+      },
+      streak: {
+        $day: { '.validate': "$day.matches(/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/) && newData.isNumber() && newData.val() >= 0 && newData.val() <= 100 && newData.val() % 1 === 0" },
+      },
+      $other: { '.validate': false },
+    },
+  },
+};
+
+const header = `// Desk Lamp - Realtime Database security rules (Milestone 2).
+// GENERATED from scripts/build-rules.mjs. Do not edit by hand: change the script, then run npm run rules:build.
+// Deny by default. Roles live in /roles/{uid} and only admins can write them, so role checks are trusted.
+// Text limits must match src/lib/validation.js.
+`;
+writeFileSync(OUT, `${header}${JSON.stringify({ rules }, null, 2)}\n`);
+console.log(`Wrote ${OUT}`);
