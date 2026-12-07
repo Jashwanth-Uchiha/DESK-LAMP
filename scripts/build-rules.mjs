@@ -419,6 +419,23 @@ const rules = {
     },
   },
 
+  // Opt-in weekly progress shared with other students (M6). Only the owner writes; deleting it stops sharing.
+  sharedProgress: {
+    '.read': VERIFIED,
+    $uid: {
+      '.write': 'auth != null && auth.uid === $uid',
+      '.validate': "newData.hasChildren(['name', 'week', 'focus', 'goalsDone', 'goalsTotal', 'streak', 'updatedAt'])",
+      name: { '.validate': "newData.val() === root.child('publicProfiles').child($uid).child('displayName').val()" },
+      week: { '.validate': "newData.isString() && newData.val().matches(/^[0-9]{4}-W[0-9]{2}$/)" },
+      focus: { '.validate': 'newData.isNumber() && newData.val() >= 0 && newData.val() <= 700 && newData.val() % 1 === 0' },
+      goalsDone: { '.validate': 'newData.isNumber() && newData.val() >= 0 && newData.val() <= 1000 && newData.val() % 1 === 0' },
+      goalsTotal: { '.validate': "newData.isNumber() && newData.val() >= newData.parent().child('goalsDone').val() && newData.val() <= 1000 && newData.val() % 1 === 0" },
+      streak: { '.validate': 'newData.isNumber() && newData.val() >= 0 && newData.val() <= 366 && newData.val() % 1 === 0' },
+      updatedAt: { '.validate': 'newData.val() === now' },
+      $other: { '.validate': false },
+    },
+  },
+
   // Anonymous counselling (M3). Counselors see an alias, never the student's uid:
   // the sid -> uid link lives in counselling/owners, readable only by that student.
   // Admins and moderators get no access here at all.
@@ -508,6 +525,36 @@ const rules = {
           text: { '.validate': 'newData.isString() && newData.val().length >= 1 && newData.val().length <= 500' },
           done: { '.validate': 'newData.isBoolean()' },
           createdAt: { '.validate': 'newData.isNumber() && newData.val() <= now' },
+          $other: { '.validate': false },
+        },
+      },
+      // Weekly goals (M6): goals/{YYYY-Www}/{gid}
+      goals: {
+        $week: {
+          '.validate': "$week.matches(/^[0-9]{4}-W[0-9]{2}$/)",
+          $gid: {
+            '.validate': "newData.hasChildren(['text', 'target', 'done', 'createdAt'])",
+            text: { '.validate': 'newData.isString() && newData.val().length >= 1 && newData.val().length <= 200' },
+            target: { '.validate': 'newData.isNumber() && newData.val() >= 1 && newData.val() <= 100 && newData.val() % 1 === 0' },
+            done: { '.validate': "newData.isNumber() && newData.val() >= 0 && newData.val() % 1 === 0 && newData.val() <= newData.parent().child('target').val()" },
+            createdAt: { '.validate': 'newData.isNumber() && newData.val() <= now' },
+            $other: { '.validate': false },
+          },
+        },
+      },
+      // Private preferences
+      settings: {
+        shareProgress: { '.validate': 'newData.isBoolean()' },
+        $other: { '.validate': false },
+      },
+      // Learning progress per subject (M6)
+      subjects: {
+        $sid: {
+          '.validate': "newData.hasChildren(['name', 'total', 'done', 'updatedAt'])",
+          name: { '.validate': 'newData.isString() && newData.val().length >= 1 && newData.val().length <= 60' },
+          total: { '.validate': 'newData.isNumber() && newData.val() >= 1 && newData.val() <= 500 && newData.val() % 1 === 0' },
+          done: { '.validate': "newData.isNumber() && newData.val() >= 0 && newData.val() % 1 === 0 && newData.val() <= newData.parent().child('total').val()" },
+          updatedAt: { '.validate': 'newData.val() === now' },
           $other: { '.validate': false },
         },
       },

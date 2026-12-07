@@ -37,6 +37,10 @@ See [docs/AUDIT.md](docs/AUDIT.md) for the audit of the legacy app and the full 
 | Requests | In the **Support** tab, a student describes what's on their mind (and optionally a preferred time). They get a random pseudonym such as "Calm Heron 42". |
 | Anonymity | The link from a conversation to the student is stored in `userData/{uid}/bookmarks/{eid}      true                                   owner only
 userData/{uid}/spaces/{space}       true (followed spaces)                 owner only
+userData/{uid}/goals/{YYYY-Www}/{gid}  { text, target 1–100, done ≤ target, createdAt }   owner only
+userData/{uid}/subjects/{sid}       { name, total, done ≤ total, updatedAt }   owner only
+userData/{uid}/settings/shareProgress  boolean                             owner only
+sharedProgress/{uid}           { name, week, focus, goalsDone, goalsTotal, streak, updatedAt }   owner writes; verified users read
 userData/{uid}/mentorRequests/{mentor}:{rid}  true (index)                 owner only
 spaces/{space}/doubts/{did}    { uid, name, title, body, subject?, createdAt, accepted? }       space = "cse-2" | "general"
 spaces/{space}/resources/{rid} { uid, name, title, url (https), kind, subject?, createdAt }
@@ -74,6 +78,15 @@ counselling/owners/{sid}`, which only that student can read. Counselors see the 
 | Events and announcements | Seniors, moderators and admins post events (for everyone or one space). Moderators and admins post **announcements**, shown in a bar at the top for a week. |
 | Mentorship | Seniors list what they can help with and toggle "Taking requests". Students send a request; the mentor accepts (with when and where to meet) or declines. |
 | Notifications | 🔔 in the top bar: someone answered your doubt, accepted your answer, asked about or answered on your experience, or replied to a mentoring request. Click to jump to it. A notification can only be written together with the sender's own rate-limited action, so they can't be used to spam. |
+
+## What's in Milestone 6: productivity
+
+| Area | Status |
+|---|---|
+| Weekly goals | **Goals** tab. Add goals for the week with a count (e.g. "Solve DP problems × 4"), step them up or down, and browse earlier weeks. Weeks are ISO weeks (Monday to Sunday) in local time. |
+| Week summary | Focus sessions this week (from the Pomodoro streak), a bar per day, goals finished, percent of goal steps done, and the current streak. |
+| Learning progress | Add subjects with a number of topics or units, and tick them off. Shown as progress bars. |
+| Opt-in sharing | "Share my weekly summary" publishes only your name, focus sessions, goals finished and streak to `sharedProgress/{uid}`; turning it off deletes it. Others who share appear in the **Study circle** table. Goal names and subjects stay private. |
 
 ## Project layout
 
@@ -256,3 +269,4 @@ Known limitations, planned for later milestones:
 14. As a student, open Support and request a counselor. As a `counselor` (set the role in Users and roles), take the request and reply. The student sees the counselor's name; the counselor sees only the pseudonym until the student shares their name.
 15. As a `senior`, share an experience. It shows "Waiting for approval". As a moderator, approve it under Moderation → Experiences. Students can now find it by search, save it and ask a question, which the senior answers.
 16. In Community, pick CSE · Year 2 and ask a doubt. As another user, answer it. The asker gets a 🔔 notification, opens it, and accepts the answer. Add a resource with an https link (a javascript: link is refused). As a senior, add an event; as a moderator, an announcement, which appears in the top bar. As a senior, turn on "Taking requests"; as a student, request mentoring; accept it as the senior.
+17. In Goals, add two goals and step them up; add a subject and tick a topic. Turn on sharing; another user sees you in the Study circle. Turn it off; you disappear.
