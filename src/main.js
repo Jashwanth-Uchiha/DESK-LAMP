@@ -13,6 +13,7 @@ import { mountModeration } from './features/moderation.js';
 import { mountSupport } from './features/support.js';
 import { mountSeniors } from './features/seniors.js';
 import { mountCommunity } from './features/community.js';
+import { mountGoals } from './features/goals.js';
 import { mountNotifications } from './features/notifications.js';
 
 const VIEWS = ['config', 'loading', 'auth', 'profile', 'main'];
@@ -177,7 +178,7 @@ async function route(user) {
   show(banner, !!restriction);
 
   const ctx = { db, user, profile, role, restriction, canPost: verified };
-  unmounts = [mountChat(ctx), mountDiscuss(ctx), mountTodo(ctx), mountPomodoro(ctx), mountCommunity(ctx), mountSeniors(ctx), mountSupport(ctx), mountNotifications(ctx)];
+  unmounts = [mountChat(ctx), mountDiscuss(ctx), mountTodo(ctx), mountPomodoro(ctx), mountGoals(ctx), mountCommunity(ctx), mountSeniors(ctx), mountSupport(ctx), mountNotifications(ctx)];
   // Moderation needs a verified email (moderator writes are checked against it in the rules).
   unmounts.push(verified ? mountModeration(ctx) : mountModeration({ ...ctx, role: 'student' }));
   if ($('#navModeration').classList.contains('hidden') && !$('#tab-mod').classList.contains('hidden')) {

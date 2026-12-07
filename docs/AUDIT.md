@@ -57,7 +57,7 @@ Milestones are delivered one at a time. Each ends with tests, a build and a revi
 | **M3 — Anonymous counselling** *(done)* | Separate identity and pseudonymous records; counselor-only conversation access; confidentiality notice; requests, availability, scheduling, ending; safeguarding escalation; urgent-help page. Needs privacy review before launch. | No |
 | **M4 — Senior experience portal** *(done)* | Experience posts with an approval queue, filters, search, bookmarks, follow-up questions. | No |
 | **M5 — Academic community** *(done)* | Branch/year spaces, doubts with answers and accepted solutions, resource library (links; Storage needs the Blaze plan), mentorship, events and announcements, notifications, search. | No |
-| M6 — Productivity upgrades | Weekly goals, learning progress, opt-in sharing. | No |
+| **M6 — Productivity upgrades** *(done)* | Weekly goals, learning progress, opt-in sharing. | No |
 | M7 — Optional ML service | Python + scikit-learn spam and duplicate detection that **flags for human review only**, with evaluation and documented limits. Recommendations and semantic search come later. | No |
 
 ## 5. Data migration guidance
