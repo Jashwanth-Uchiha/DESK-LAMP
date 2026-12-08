@@ -5,6 +5,7 @@ import {
 } from './auth.js';
 import { $, $$, show, setMsg, wireTabs } from './lib/dom.js';
 import { initThemePicker } from './features/theme.js';
+import { initCustomizer, hideCustomizer } from './features/customize.js';
 import { mountChat } from './features/chat.js';
 import { mountDiscuss } from './features/discuss.js';
 import { mountTodo } from './features/todo.js';
@@ -57,6 +58,7 @@ function setAuthView(view) {
 }
 
 function wireStaticUi() {
+  initCustomizer();
   initThemePicker();
   $$('[data-authview]').forEach((b) => b.addEventListener('click', () => setAuthView(b.dataset.authview)));
 
@@ -100,6 +102,7 @@ function wireStaticUi() {
   });
 
   $$('[data-action=signout]').forEach((b) => b.addEventListener('click', async () => {
+    hideCustomizer();
     unmountAll();
     await signOutUser();
   }));
