@@ -28,6 +28,17 @@ export { UserFacingError };
 
 function fail(msg) { throw new UserFacingError(msg); }
 
+// A database read can wait forever if the connection never opens (e.g. a network that
+// blocks WebSockets). Startup reads give up after this long so the UI never hangs on "Loading…".
+const READ_TIMEOUT_MS = 15000;
+function getWithTimeout(dbRef) {
+  let timer;
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error('Database read timed out')), READ_TIMEOUT_MS);
+  });
+  return Promise.race([get(dbRef), timeout]).finally(() => clearTimeout(timer));
+}
+
 export function watchAuth(callback) {
   return onAuthStateChanged(auth, callback);
 }
@@ -90,14 +101,14 @@ export async function createProfile(uid, { displayName, rollNumber }) {
 }
 
 export async function loadProfile(uid) {
-  const snap = await get(ref(db, `users/${uid}`));
+  const snap = await getWithTimeout(ref(db, `users/${uid}`));
   return snap.exists() ? snap.val() : null;
 }
 
 /** Role for display only. Missing → 'student'. */
 export async function loadRole(uid) {
   try {
-    const snap = await get(ref(db, `roles/${uid}`));
+    const snap = await getWithTimeout(ref(db, `roles/${uid}`));
     const r = snap.val();
     return isValidRole(r) ? r : 'student';
   } catch {
@@ -109,7 +120,7 @@ export async function loadRole(uid) {
 export async function loadRestriction(uid) {
   for (const kind of ['suspended', 'muted']) {
     try {
-      const snap = await get(ref(db, `moderation/${kind}/${uid}`));
+      const snap = await getWithTimeout(ref(db, `moderation/${kind}/${uid}`));
       if (snap.exists() && isRestrictionActive(snap.val())) return { kind, ...snap.val() };
     } catch { /* not readable → treat as none */ }
   }
