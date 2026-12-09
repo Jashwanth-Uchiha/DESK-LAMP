@@ -169,6 +169,20 @@
           <button type="button" role="radio" aria-checked="false" data-len="15">Long break 15</button>
         </div>
         <div id="pomoLabel" class="dim">Focus session</div>
+        <svg id="pomoGlass" viewBox="0 0 160 240" aria-hidden="true" focusable="false">
+          <defs>
+            <clipPath id="pomoClipTop"><path d="M30 20H130C130 70 86 104 83 120H77C74 104 30 70 30 20Z"/></clipPath>
+            <clipPath id="pomoClipBottom"><path d="M77 120H83C86 136 130 170 130 220H30C30 170 74 136 77 120Z"/></clipPath>
+          </defs>
+          <path class="glass-body" d="M30 20H130C130 70 86 104 83 120C86 136 130 170 130 220H30C30 170 74 136 77 120C74 104 30 70 30 20Z"/>
+          <g clip-path="url(#pomoClipTop)"><path id="pomoSandTop" class="sand" d=""/></g>
+          <line id="pomoStream" class="stream" x1="80" y1="118" x2="80" y2="220"/>
+          <g clip-path="url(#pomoClipBottom)"><path id="pomoSandBottom" class="sand" d=""/></g>
+          <path class="glass-shine" d="M40 30C42 62 60 88 72 104"/>
+          <path class="glass-shine" d="M40 210C42 182 58 158 70 142"/>
+          <rect class="glass-cap" x="18" y="8" width="124" height="12" rx="5"/>
+          <rect class="glass-cap" x="18" y="220" width="124" height="12" rx="5"/>
+        </svg>
         <div id="pomoTime" class="mono" role="timer" aria-live="off">25:00</div>
         <div class="pomoBtns">
           <button type="button" class="primary" id="pomoStart">Start</button>

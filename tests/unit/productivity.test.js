@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { localDayKey, lastNDays, streakStats, heatLevel, toWeeks } from '../../src/lib/dates.js';
-import { createCountdown, formatMMSS } from '../../src/lib/timer.js';
+import { createCountdown, formatMMSS, parseSavedTimer, sandLevels } from '../../src/lib/timer.js';
 import { toItem, sortItems } from '../../src/features/feed.js';
 
 describe('localDayKey', () => {
@@ -71,6 +71,46 @@ describe('countdown timer', () => {
     c.reset(5 * 60_000);
     expect(c.running).toBe(false);
     expect(c.remainingMs()).toBe(5 * 60_000);
+  });
+  it('snapshot/restore resumes a running timer after a reload', () => {
+    let t = 1_000_000;
+    const a = createCountdown({ durationMs: 25 * 60_000, now: () => t });
+    a.start();
+    t += 5 * 60_000;
+    const saved = JSON.stringify({ lenMin: 25, focus: true, ...a.snapshot() });
+    t += 2 * 60_000; // time passes while the page reloads
+    const b = createCountdown({ durationMs: 25 * 60_000, now: () => t });
+    b.restore(parseSavedTimer(saved, [25, 5, 15]));
+    expect(b.running).toBe(true);
+    expect(b.remainingMs()).toBe(18 * 60_000);
+    expect(b.progress()).toBeCloseTo(7 / 25);
+  });
+  it('snapshot/restore keeps a paused timer paused', () => {
+    let t = 0;
+    const a = createCountdown({ durationMs: 5 * 60_000, now: () => t });
+    a.start(); t += 60_000; a.pause(); t += 10 * 60_000;
+    const b = createCountdown({ durationMs: 25 * 60_000, now: () => t });
+    b.restore(parseSavedTimer({ lenMin: 5, focus: false, ...a.snapshot() }, [25, 5, 15]));
+    expect(b.running).toBe(false);
+    expect(b.remainingMs()).toBe(4 * 60_000);
+  });
+  it('rejects malformed saved timers', () => {
+    const lens = [25, 5, 15];
+    expect(parseSavedTimer('not json', lens)).toBeNull();
+    expect(parseSavedTimer(null, lens)).toBeNull();
+    expect(parseSavedTimer({ lenMin: 7, durationMs: 7 * 60_000, remainingMs: 0, endsAt: null }, lens)).toBeNull();
+    expect(parseSavedTimer({ lenMin: 5, durationMs: 25 * 60_000, remainingMs: 0, endsAt: null }, lens)).toBeNull();
+    expect(parseSavedTimer({ lenMin: 5, durationMs: 5 * 60_000, remainingMs: 9e9, endsAt: null }, lens)).toBeNull();
+    expect(parseSavedTimer({ lenMin: 5, durationMs: 5 * 60_000, remainingMs: 1, endsAt: 'x' }, lens)).toBeNull();
+    expect(parseSavedTimer({ lenMin: 5, durationMs: 5 * 60_000, remainingMs: 1, endsAt: null, focus: 'yes' }, lens))
+      .toEqual({ lenMin: 5, focus: false, durationMs: 5 * 60_000, remainingMs: 1, endsAt: null });
+  });
+  it('sand levels drain by area: top falls slowly first, empty at the end', () => {
+    expect(sandLevels(0)).toEqual({ top: 1, bottom: 0 });
+    expect(sandLevels(1)).toEqual({ top: 0, bottom: 1 });
+    expect(sandLevels(0.5).top).toBeGreaterThan(0.5);
+    expect(sandLevels(-1)).toEqual(sandLevels(0));
+    expect(sandLevels(2)).toEqual(sandLevels(1));
   });
   it('formats mm:ss rounding up partial seconds', () => {
     expect(formatMMSS(25 * 60_000)).toBe('25:00');

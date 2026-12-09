@@ -3,7 +3,7 @@
 
 import { ref, onValue, runTransaction } from 'firebase/database';
 import { $, $$, h, setMsg } from '../lib/dom.js';
-import { createCountdown, formatMMSS } from '../lib/timer.js';
+import { createCountdown, formatMMSS, parseSavedTimer, sandLevels } from '../lib/timer.js';
 import { localDayKey, lastNDays, streakStats, heatLevel, toWeeks } from '../lib/dates.js';
 import { dbErrorMessage } from '../lib/errors.js';
 
@@ -13,22 +13,61 @@ export function mountPomodoro({ db, user }) {
   const resetBtn = $('#pomoReset');
   const label = $('#pomoLabel');
   const msg = $('#pomoMsg');
+  const glass = $('#pomoGlass');
+  const sandTop = $('#pomoSandTop');
+  const sandBottom = $('#pomoSandBottom');
+  const stream = $('#pomoStream');
   const modes = $$('.pomoModes button');
   const streakPath = `userData/${user.uid}/streak`;
+  // Saved on this device per user, so a refresh (or closing the tab) keeps the session going.
+  const storeKey = `pomo:${user.uid}`;
 
   let isFocus = true;
   const timer = createCountdown({ durationMs: 25 * 60 * 1000 });
   let tick = null;
 
+  function save() {
+    const mode = modes.find((b) => b.getAttribute('aria-checked') === 'true') || modes[0];
+    try {
+      localStorage.setItem(storeKey, JSON.stringify({ lenMin: Number(mode.dataset.len), focus: isFocus, ...timer.snapshot() }));
+    } catch { /* storage unavailable: the timer still works for this visit */ }
+  }
+
+  function selectMode(b) {
+    modes.forEach((x) => x.setAttribute('aria-checked', String(x === b)));
+    isFocus = b.dataset.focus === 'true';
+    label.textContent = b.textContent;
+  }
+
+  // Bulbs span y 20–120 (top) and 120–220 (bottom) in the SVG's coordinates.
+  function renderSand() {
+    const { top, bottom } = sandLevels(timer.progress());
+    const yt = 120 - top * 100;
+    sandTop.setAttribute('d', top > 0.002 ? `M30 ${yt}Q80 ${yt + Math.min(6, top * 30)} 130 ${yt}V120H30Z` : '');
+    const yb = 220 - bottom * 100;
+    const mound = Math.min(7, bottom * 40);
+    sandBottom.setAttribute('d', bottom > 0.002 ? `M30 ${yb + mound}Q80 ${yb - mound} 130 ${yb + mound}V220H30Z` : '');
+    stream.setAttribute('y2', String(bottom > 0.002 ? yb : 220));
+    glass.classList.toggle('running', timer.running && top > 0.002);
+  }
+
   function render() {
     timeEl.textContent = formatMMSS(timer.remainingMs());
     startBtn.textContent = timer.running ? 'Pause' : 'Start';
     document.title = timer.running ? `${formatMMSS(timer.remainingMs())} · Desk Lamp` : 'Desk Lamp';
+    renderSand();
+  }
+
+  /** Turn the glass over: snap upside down, then animate back upright. */
+  function flip() {
+    glass.classList.add('flip');
+    requestAnimationFrame(() => requestAnimationFrame(() => glass.classList.remove('flip')));
   }
 
   async function finish() {
     stopTicking();
     timer.pause();
+    save(); // saved before recording, so a reload mid-write can't count the session twice
     render();
     if (!isFocus) { setMsg(msg, 'Break over.', true); return; }
     const key = localDayKey(new Date());
@@ -48,25 +87,43 @@ export function mountPomodoro({ db, user }) {
 
   function onStart() {
     if (timer.running) { timer.pause(); stopTicking(); }
-    else { setMsg(msg, ''); timer.start(); startTicking(); }
+    else {
+      setMsg(msg, '');
+      if (timer.isDone()) { timer.reset(); flip(); } // a finished glass gets turned over
+      timer.start(); startTicking();
+    }
+    save();
     render();
   }
-  function onReset() { stopTicking(); timer.reset(); setMsg(msg, ''); render(); }
+  function onReset() { stopTicking(); timer.reset(); setMsg(msg, ''); save(); flip(); render(); }
   function onMode(e) {
-    const b = e.currentTarget;
-    modes.forEach((x) => x.setAttribute('aria-checked', String(x === b)));
-    isFocus = b.dataset.focus === 'true';
-    label.textContent = b.textContent;
+    selectMode(e.currentTarget);
     stopTicking();
-    timer.reset(Number(b.dataset.len) * 60 * 1000);
+    timer.reset(Number(e.currentTarget.dataset.len) * 60 * 1000);
     setMsg(msg, '');
+    save();
+    flip();
     render();
+  }
+
+  // Pick up where the last visit left off.
+  let saved = null;
+  try { saved = parseSavedTimer(localStorage.getItem(storeKey), modes.map((b) => Number(b.dataset.len))); } catch { /* ignore */ }
+  if (saved) {
+    selectMode(modes.find((b) => Number(b.dataset.len) === saved.lenMin));
+    timer.restore(saved);
+  } else {
+    selectMode(modes[0]);
   }
 
   startBtn.addEventListener('click', onStart);
   resetBtn.addEventListener('click', onReset);
   modes.forEach((b) => b.addEventListener('click', onMode));
   render();
+  if (timer.running) {
+    if (timer.isDone()) finish(); // it ran out while the page was closed
+    else startTicking();
+  }
 
   const unsub = onValue(ref(db, streakPath), (snap) => renderStreak(snap.val() || {}),
     (err) => setMsg(msg, dbErrorMessage(err)));
