@@ -6,6 +6,7 @@ import { $, $$, h, setMsg } from '../lib/dom.js';
 import { createCountdown, formatMMSS, parseSavedTimer, sandLevels } from '../lib/timer.js';
 import { localDayKey, lastNDays, streakStats, heatLevel, toWeeks } from '../lib/dates.js';
 import { dbErrorMessage } from '../lib/errors.js';
+import { unlockChime, playChime } from '../lib/chime.js';
 
 export function mountPomodoro({ db, user }) {
   const timeEl = $('#pomoTime');
@@ -64,11 +65,13 @@ export function mountPomodoro({ db, user }) {
     requestAnimationFrame(() => requestAnimationFrame(() => glass.classList.remove('flip')));
   }
 
-  async function finish() {
+  /** `live`: it ran out while the page was open (play the chime), not while it was closed. */
+  async function finish(live = true) {
     stopTicking();
     timer.pause();
     save(); // saved before recording, so a reload mid-write can't count the session twice
     render();
+    if (live) playChime();
     if (!isFocus) { setMsg(msg, 'Break over.', true); return; }
     const key = localDayKey(new Date());
     try {
@@ -89,6 +92,7 @@ export function mountPomodoro({ db, user }) {
     if (timer.running) { timer.pause(); stopTicking(); }
     else {
       setMsg(msg, '');
+      unlockChime();
       if (timer.isDone()) { timer.reset(); flip(); } // a finished glass gets turned over
       timer.start(); startTicking();
     }
@@ -116,12 +120,15 @@ export function mountPomodoro({ db, user }) {
     selectMode(modes[0]);
   }
 
+  // A resumed timer starts without a click, so unlock audio on the first interaction anywhere.
+  document.addEventListener('pointerdown', unlockChime, { once: true });
+  document.addEventListener('keydown', unlockChime, { once: true });
   startBtn.addEventListener('click', onStart);
   resetBtn.addEventListener('click', onReset);
   modes.forEach((b) => b.addEventListener('click', onMode));
   render();
   if (timer.running) {
-    if (timer.isDone()) finish(); // it ran out while the page was closed
+    if (timer.isDone()) finish(false); // it ran out while the page was closed: no chime
     else startTicking();
   }
 
@@ -132,6 +139,8 @@ export function mountPomodoro({ db, user }) {
     unsub();
     stopTicking();
     document.title = 'Desk Lamp';
+    document.removeEventListener('pointerdown', unlockChime);
+    document.removeEventListener('keydown', unlockChime);
     startBtn.removeEventListener('click', onStart);
     resetBtn.removeEventListener('click', onReset);
     modes.forEach((b) => b.removeEventListener('click', onMode));
