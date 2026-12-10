@@ -14,6 +14,8 @@ export function mountPomodoro({ db, user }) {
   const timeEl = $('#pomoTime');
   const startBtn = $('#pomoStart');
   const resetBtn = $('#pomoReset');
+  const soundBtn = $('#pomoSound');
+  const SOUND_KEY = 'pomoSound'; // 'on' | 'off', a device preference
   const label = $('#pomoLabel');
   const msg = $('#pomoMsg');
   const stage = $('#pomoStage');
@@ -67,7 +69,7 @@ export function mountPomodoro({ db, user }) {
     timer.pause();
     save(); // saved before recording, so a reload mid-write can't count the session twice
     render();
-    if (live) playChime();
+    if (live && soundOn) playChime();
     if (!isFocus) { setMsg(msg, 'Break over.', true); return; }
     const key = localDayKey(new Date());
     try {
@@ -119,6 +121,22 @@ export function mountPomodoro({ db, user }) {
   // A resumed timer starts without a click, so unlock audio on the first interaction anywhere.
   document.addEventListener('pointerdown', unlockChime, { once: true });
   document.addEventListener('keydown', unlockChime, { once: true });
+  let soundOn = true;
+  try { soundOn = localStorage.getItem(SOUND_KEY) !== 'off'; } catch { /* ignore */ }
+  function renderSound() {
+    soundBtn.setAttribute('aria-pressed', String(soundOn));
+    soundBtn.textContent = soundOn ? '🔔' : '🔕';
+    soundBtn.title = soundOn ? 'Sound on: click to mute' : 'Sound off: click to turn on';
+  }
+  function onSound() {
+    soundOn = !soundOn;
+    try { localStorage.setItem(SOUND_KEY, soundOn ? 'on' : 'off'); } catch { /* ignore */ }
+    renderSound();
+    if (soundOn) { unlockChime(); playChime(); } // a quick preview, so you know it works
+  }
+  renderSound();
+  soundBtn.addEventListener('click', onSound);
+
   let savedVisual = null;
   try { savedVisual = localStorage.getItem(VISUAL_KEY); } catch { /* ignore */ }
   setVisual(savedVisual, false);
@@ -143,6 +161,7 @@ export function mountPomodoro({ db, user }) {
     document.removeEventListener('keydown', unlockChime);
     visualBtns.forEach((b) => b.removeEventListener('click', onVisual));
     visuals.destroy();
+    soundBtn.removeEventListener('click', onSound);
     startBtn.removeEventListener('click', onStart);
     resetBtn.removeEventListener('click', onReset);
     modes.forEach((b) => b.removeEventListener('click', onMode));
