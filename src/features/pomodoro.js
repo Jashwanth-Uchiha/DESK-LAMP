@@ -9,6 +9,9 @@ import { mountVisuals } from './pomoVisuals.js';
 import { localDayKey, lastNDays, streakStats, heatLevel, toWeeks } from '../lib/dates.js';
 import { dbErrorMessage } from '../lib/errors.js';
 import { unlockChime, playChime } from '../lib/chime.js';
+import {
+  AMBIENTS, pickAmbient, parseVolume, createAmbientPlayer, DEFAULT_AMBIENT_VOLUME, DEFAULT_CHIME_VOLUME,
+} from '../lib/ambient.js';
 
 export function mountPomodoro({ db, user }) {
   const timeEl = $('#pomoTime');
@@ -56,6 +59,7 @@ export function mountPomodoro({ db, user }) {
     timeEl.textContent = formatMMSS(timer.remainingMs());
     startBtn.textContent = timer.running ? 'Pause' : 'Start';
     document.title = timer.running ? `${formatMMSS(timer.remainingMs())} · Desk Lamp` : 'Desk Lamp';
+    syncAmbient();
     visuals.update({
       progress: timer.progress(), durationMs: timer.durationMs, remainingMs: timer.remainingMs(), running: timer.running,
     });
@@ -69,7 +73,7 @@ export function mountPomodoro({ db, user }) {
     timer.pause();
     save(); // saved before recording, so a reload mid-write can't count the session twice
     render();
-    if (live && soundOn) playChime();
+    if (live && soundOn) playChime(chimeVol);
     if (!isFocus) { setMsg(msg, 'Break over.', true); return; }
     const key = localDayKey(new Date());
     try {
@@ -121,6 +125,59 @@ export function mountPomodoro({ db, user }) {
   // A resumed timer starts without a click, so unlock audio on the first interaction anywhere.
   document.addEventListener('pointerdown', unlockChime, { once: true });
   document.addEventListener('keydown', unlockChime, { once: true });
+  // ---- Background sound and volumes (device preferences) ----
+  const pref = (key) => { try { return localStorage.getItem(key); } catch { return null; } };
+  const setPref = (key, v) => { try { localStorage.setItem(key, String(v)); } catch { /* ignore */ } };
+  let ambient = pickAmbient(pref('pomoAmbient'));
+  let ambientVol = parseVolume(pref('pomoAmbientVol'), DEFAULT_AMBIENT_VOLUME);
+  let chimeVol = parseVolume(pref('pomoChimeVol'), DEFAULT_CHIME_VOLUME);
+  const player = createAmbientPlayer();
+  function syncAmbient() {
+    if (player.previewing && !timer.running) return; // let a preview finish
+    player.set(ambient, ambientVol, timer.running);
+  }
+  /** While stopped, let the user hear a choice for a few seconds. */
+  function audition() {
+    unlockChime();
+    if (timer.running) syncAmbient();
+    else if (ambient !== 'off') player.preview(ambient, ambientVol, syncAmbient);
+    else syncAmbient();
+  }
+
+  const soundsBox = $('#pomoSounds');
+  const ambientBtns = Object.entries(AMBIENTS).map(([key, a]) => h('button', {
+    type: 'button', role: 'radio', 'data-ambient': key, 'aria-checked': String(key === ambient),
+    onclick: () => {
+      ambient = key; setPref('pomoAmbient', key);
+      ambientBtns.forEach((b) => b.setAttribute('aria-checked', String(b.dataset.ambient === key)));
+      audition();
+    },
+  }, h('span', { 'aria-hidden': 'true' }, a.icon), ` ${a.label}`));
+  const slider = (id, label, value, onInput) => {
+    const out = h('output', { for: id, class: 'small dim' }, `${value}%`);
+    const input = h('input', {
+      type: 'range', id, min: '0', max: '100', step: '1', value: String(value),
+      oninput: (e) => { out.textContent = `${e.target.value}%`; onInput(Number(e.target.value)); },
+    });
+    return h('div', { class: 'pomoSlider' },
+      h('label', { for: id }, label), h('span', { class: 'vol-lo', 'aria-hidden': 'true' }, '🔈'), input,
+      h('span', { class: 'vol-hi', 'aria-hidden': 'true' }, '🔊'), out);
+  };
+  let chimeTest = null;
+  soundsBox.replaceChildren(
+    h('div', { class: 'pomoSoundsHead' }, 'Background sound', h('span', { class: 'dim small' }, ' · plays while the timer runs')),
+    h('div', { class: 'pomoAmbients', role: 'radiogroup', 'aria-label': 'Background sound' }, ...ambientBtns),
+    slider('pomoAmbientVol', 'Background volume', ambientVol, (v) => {
+      ambientVol = v; setPref('pomoAmbientVol', v);
+      if (timer.running || ambient === 'off') syncAmbient(); else player.preview(ambient, v, syncAmbient);
+    }),
+    slider('pomoChimeVol', 'Alarm volume', chimeVol, (v) => {
+      chimeVol = v; setPref('pomoChimeVol', v);
+      clearTimeout(chimeTest); // play a sample once the slider settles
+      chimeTest = setTimeout(() => { if (soundOn) { unlockChime(); playChime(v); } }, 350);
+    }),
+  );
+
   let soundOn = true;
   try { soundOn = localStorage.getItem(SOUND_KEY) !== 'off'; } catch { /* ignore */ }
   function renderSound() {
@@ -132,7 +189,7 @@ export function mountPomodoro({ db, user }) {
     soundOn = !soundOn;
     try { localStorage.setItem(SOUND_KEY, soundOn ? 'on' : 'off'); } catch { /* ignore */ }
     renderSound();
-    if (soundOn) { unlockChime(); playChime(); } // a quick preview, so you know it works
+    if (soundOn) { unlockChime(); playChime(chimeVol); } // a quick preview, so you know it works
   }
   renderSound();
   soundBtn.addEventListener('click', onSound);
@@ -162,6 +219,9 @@ export function mountPomodoro({ db, user }) {
     visualBtns.forEach((b) => b.removeEventListener('click', onVisual));
     visuals.destroy();
     soundBtn.removeEventListener('click', onSound);
+    clearTimeout(chimeTest);
+    player.stop();
+    soundsBox.replaceChildren();
     startBtn.removeEventListener('click', onStart);
     resetBtn.removeEventListener('click', onReset);
     modes.forEach((b) => b.removeEventListener('click', onMode));

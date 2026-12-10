@@ -462,6 +462,30 @@ input[type=checkbox]{ accent-color:var(--amber); width:16px; height:16px; cursor
 }
 .pomoVisuals button:hover{ color:var(--text); }
 .pomoVisuals button[aria-checked="true"]{ color:var(--text); background:var(--panel-2); box-shadow:0 0 0 1px var(--line); }
+
+/* Background sound + volumes */
+.pomoSounds{
+  order:6; width:min(520px, 100%); margin-top:16px; padding:14px 16px; text-align:left;
+  border-radius:var(--r); background:var(--field); border:1px solid var(--line-soft);
+}
+.pomoSounds:empty{ display:none; }
+.pomoSoundsHead{ font-size:.82rem; font-weight:600; margin-bottom:10px; }
+.pomoAmbients{ display:flex; flex-wrap:wrap; gap:6px; margin-bottom:12px; }
+.pomoAmbients button{
+  background:var(--panel-2); border:1px solid var(--line-soft); color:var(--text-dim);
+  font-size:.8rem; padding:6px 11px; border-radius:var(--pill-r); cursor:pointer; transition:all .18s var(--ease);
+}
+.pomoAmbients button:hover{ color:var(--text); }
+.pomoAmbients button[aria-checked="true"]{ color:var(--on-accent); background:var(--amber); border-color:transparent; box-shadow:0 6px 16px -8px var(--glow); }
+.pomoSlider{ display:grid; grid-template-columns:9.5rem auto 1fr auto 3rem; align-items:center; gap:8px; margin-top:6px; font-size:.84rem; }
+.pomoSlider label{ color:var(--text-dim); }
+.pomoSlider input[type=range]{ width:100%; accent-color:var(--amber); }
+.pomoSlider output{ text-align:right; font-variant-numeric:tabular-nums; }
+.pomoSlider .vol-lo, .pomoSlider .vol-hi{ font-size:.8rem; opacity:.7; }
+@media (max-width:640px){
+  .pomoSlider{ grid-template-columns:auto 1fr auto 3rem; }
+  .pomoSlider label{ grid-column:1 / -1; }
+}
 .pomoBtns{ order:2; display:flex; gap:10px; justify-content:center; margin-top:18px; }
 .pomoBtns button{
   min-width:110px; padding:11px 22px; font-size:.93rem; font-weight:600;
