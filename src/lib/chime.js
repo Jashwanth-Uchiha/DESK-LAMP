@@ -3,7 +3,8 @@
 
 let ctx = null;
 
-function context() {
+/** The shared AudioContext (created on first use), or null if the browser has no Web Audio. */
+export function audioContext() {
   if (!ctx) {
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return null;
@@ -14,13 +15,21 @@ function context() {
 
 /** Call from a click (e.g. Start) so a later playChime() is allowed to make sound. */
 export function unlockChime() {
-  const c = context();
+  const c = audioContext();
   if (c && c.state === 'suspended') c.resume().catch(() => {});
 }
 
-/** Rising three-note bell, played twice. Fails silently if audio is unavailable or blocked. */
-export function playChime() {
-  const c = context();
+/** Volume 0–100 → gain. Squared so the slider feels even to the ear. */
+export function volumeToGain(volume, max) {
+  const v = Number.isFinite(Number(volume)) ? Math.min(100, Math.max(0, Number(volume))) : 0;
+  return max * (v / 100) ** 2;
+}
+
+/** Rising three-note bell, played twice, at `volume` (0–100). Fails silently if audio is unavailable or blocked. */
+export function playChime(volume = 70) {
+  const peak = volumeToGain(volume, 0.5);
+  if (peak <= 0) return;
+  const c = audioContext();
   if (!c) return;
   if (c.state === 'suspended') c.resume().catch(() => {});
   const notes = [659.25, 783.99, 1046.5]; // E5, G5, C6
@@ -30,7 +39,7 @@ export function playChime() {
       const start = t0 + round * 1.1 + i * 0.18;
       const gain = c.createGain();
       gain.gain.setValueAtTime(0.0001, start);
-      gain.gain.exponentialRampToValueAtTime(0.25, start + 0.02);
+      gain.gain.exponentialRampToValueAtTime(peak, start + 0.02);
       gain.gain.exponentialRampToValueAtTime(0.0001, start + 1.4);
       gain.connect(c.destination);
       // A quiet overtone an octave up gives it a bell-like shimmer.
