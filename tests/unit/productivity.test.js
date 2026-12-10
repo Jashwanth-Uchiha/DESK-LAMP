@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { localDayKey, lastNDays, streakStats, heatLevel, toWeeks } from '../../src/lib/dates.js';
-import { createCountdown, formatMMSS, parseSavedTimer, sandLevels } from '../../src/lib/timer.js';
+import { createCountdown, formatMMSS, parseSavedTimer } from '../../src/lib/timer.js';
 import { toItem, sortItems } from '../../src/features/feed.js';
 
 describe('localDayKey', () => {
@@ -104,13 +104,6 @@ describe('countdown timer', () => {
     expect(parseSavedTimer({ lenMin: 5, durationMs: 5 * 60_000, remainingMs: 1, endsAt: 'x' }, lens)).toBeNull();
     expect(parseSavedTimer({ lenMin: 5, durationMs: 5 * 60_000, remainingMs: 1, endsAt: null, focus: 'yes' }, lens))
       .toEqual({ lenMin: 5, focus: false, durationMs: 5 * 60_000, remainingMs: 1, endsAt: null });
-  });
-  it('sand levels drain by area: top falls slowly first, empty at the end', () => {
-    expect(sandLevels(0)).toEqual({ top: 1, bottom: 0 });
-    expect(sandLevels(1)).toEqual({ top: 0, bottom: 1 });
-    expect(sandLevels(0.5).top).toBeGreaterThan(0.5);
-    expect(sandLevels(-1)).toEqual(sandLevels(0));
-    expect(sandLevels(2)).toEqual(sandLevels(1));
   });
   it('formats mm:ss rounding up partial seconds', () => {
     expect(formatMMSS(25 * 60_000)).toBe('25:00');

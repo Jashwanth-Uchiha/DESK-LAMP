@@ -68,13 +68,3 @@ export function parseSavedTimer(raw, allowedLens) {
   }
   return { lenMin, focus: s.focus === true, durationMs, remainingMs, endsAt };
 }
-
-/**
- * Sand heights (0..1 of each bulb's height) for an hourglass whose bulbs are
- * triangles meeting at the neck. Area, not height, drains linearly, so the
- * top level falls slowly at first and the bottom pile rises fast at first.
- */
-export function sandLevels(progress) {
-  const p = Math.min(1, Math.max(0, progress));
-  return { top: Math.sqrt(1 - p), bottom: 1 - Math.sqrt(1 - p) };
-}
