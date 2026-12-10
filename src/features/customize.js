@@ -5,6 +5,7 @@ import { $, $$, h } from '../lib/dom.js';
 import {
   THEMES, COLOR_SLOTS, FONTS, DISPLAY_SAME, BUTTON_SHAPES, BUTTON_STYLES, SURFACES, DENSITIES, BUBBLES,
   LIMITS, DEFAULTS, sanitize, resolveColors, colorWarnings, buildAppearance, withTheme,
+  BACKDROPS, PHOTO, PHOTO_MAX_CHARS, isPhotoDataUrl, backdropCss,
 } from '../lib/customize.js';
 
 const STORE_KEY = 'uiCustom';
@@ -12,6 +13,13 @@ const LEGACY_THEME_KEY = 'theme';
 
 let settings = load();
 const listeners = new Set();
+
+// Uploaded background photos are big, so they live under their own keys rather than in uiCustom.
+const PHOTO_KEYS = { page: 'uiPhoto:page', cards: 'uiPhoto:cards' };
+const photos = { page: null, cards: null };
+for (const [target, key] of Object.entries(PHOTO_KEYS)) {
+  try { const v = localStorage.getItem(key); if (isPhotoDataUrl(v)) photos[target] = v; } catch { /* ignore */ }
+}
 
 function load() {
   try {
@@ -33,7 +41,7 @@ export function getSettings() { return settings; }
 
 /** Apply the current settings to <html>. setProperty is CSSOM, so the CSP allows it. */
 export function applyAppearance() {
-  const { vars, attrs } = buildAppearance(settings);
+  const { vars, attrs } = buildAppearance(settings, photos);
   const root = document.documentElement;
   for (const [k, v] of Object.entries(vars)) root.style.setProperty(k, v);
   for (const [k, v] of Object.entries(attrs)) root.setAttribute(k, v);
@@ -180,6 +188,127 @@ function bubbleSection() {
       (k) => h('span', { class: `cz-bubble cz-bubble-${k}` }), 'cz-shapes'));
 }
 
+// ---------------- Backgrounds ----------------
+
+/** Read an image file, shrink it to at most `maxSide` px and re-encode it as JPEG. */
+function fileToPhoto(file, maxSide) {
+  return new Promise((resolve, reject) => {
+    if (!/^image\/(jpeg|png|webp)$/.test(file.type)) { reject(new Error('Choose a JPEG, PNG or WebP image.')); return; }
+    if (file.size > 25 * 1024 * 1024) { reject(new Error('That image is too large (over 25 MB).')); return; }
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Could not read that file.'));
+    reader.onload = () => {
+      const img = new Image(); // a data: URL, which the CSP allows (blob: URLs it doesn't)
+      img.onerror = () => reject(new Error('Could not open that image.'));
+      img.onload = () => {
+        const scale = Math.min(1, maxSide / Math.max(img.naturalWidth, img.naturalHeight));
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
+        canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
+        canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+        for (const q of [0.82, 0.7, 0.55]) {
+          const url = canvas.toDataURL('image/jpeg', q);
+          if (url.length <= PHOTO_MAX_CHARS && isPhotoDataUrl(url)) { resolve(url); return; }
+        }
+        reject(new Error('That image is too detailed to store. Try a smaller one.'));
+      };
+      img.src = reader.result;
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+function setPhoto(target, url) {
+  try {
+    if (url) localStorage.setItem(PHOTO_KEYS[target], url);
+    else localStorage.removeItem(PHOTO_KEYS[target]);
+  } catch {
+    throw new Error('Not enough space on this device to save the photo. Remove the other photo or try a smaller one.');
+  }
+  photos[target] = url;
+}
+
+function backdropPicker(target, label) {
+  const note = h('p', { class: 'cz-warn small hidden', role: 'status', 'aria-live': 'polite' });
+  const say = (text, isError = true) => {
+    note.textContent = text;
+    note.classList.toggle('hidden', !text);
+    note.classList.toggle('cz-info', !isError);
+  };
+  const file = h('input', {
+    type: 'file', accept: 'image/jpeg,image/png,image/webp', class: 'hidden', 'aria-hidden': 'true', tabindex: '-1',
+    onchange: async (e) => {
+      const f = e.target.files && e.target.files[0];
+      e.target.value = '';
+      if (!f) return;
+      say('Preparing photo…', false);
+      try {
+        setPhoto(target, await fileToPhoto(f, target === 'page' ? 1920 : 1280));
+        say('');
+        update((s) => { s.backdrop[target] = PHOTO; });
+      } catch (err) { say(err.message); }
+    },
+  });
+  const pick = (key) => {
+    if (key === PHOTO && !photos[target]) { file.click(); return; }
+    update((s) => { s.backdrop[target] = key; });
+  };
+  const swatch = (key) => {
+    const sw = h('span', { class: `cz-bgSwatch${key === 'none' ? ' cz-bgNone' : ''}` });
+    if (key === PHOTO) {
+      listeners.add(() => {
+        sw.style.background = photos[target] ? backdropCss(PHOTO, photos[target]) : '';
+        sw.textContent = photos[target] ? '' : '＋';
+      });
+    } else if (BACKDROPS[key].css) {
+      sw.style.background = BACKDROPS[key].css;
+    }
+    return sw;
+  };
+  const upload = h('button', { type: 'button', class: 'btn-ghost cz-mini', onclick: () => file.click() }, 'Upload photo…');
+  const remove = h('button', {
+    type: 'button', class: 'btn-ghost cz-mini',
+    onclick: () => {
+      try { setPhoto(target, null); } catch { /* removing can't run out of space */ }
+      say('');
+      update((s) => { if (s.backdrop[target] === PHOTO) s.backdrop[target] = 'none'; });
+    },
+  }, 'Remove photo');
+  listeners.add(() => remove.classList.toggle('hidden', !photos[target]));
+  return [
+    h('div', { class: 'cz-label' }, label),
+    choiceGroup(`${label} background`, BACKDROPS, () => settings.backdrop[target], pick, swatch, 'cz-bgs'),
+    h('div', { class: 'cz-row' }, upload, remove), file, note,
+  ];
+}
+
+function rangeField(id, label, [lo, hi], get, set, unit) {
+  const out = h('output', { class: 'small dim', for: id });
+  const input = h('input', {
+    type: 'range', id, class: 'cz-range', min: lo, max: hi, step: 1,
+    oninput: (e) => update((s) => set(s, Number(e.target.value))),
+  });
+  listeners.add(() => { input.value = get(); out.textContent = `${get()}${unit}`; });
+  return h('div', { class: 'cz-field' }, h('div', { class: 'cz-labelRow' }, h('label', { for: id, class: 'cz-label' }, label), out), input);
+}
+
+function backgroundSection() {
+  const pageOpts = rangeField('cz-dim', 'Dim the page background', LIMITS.dim, () => settings.backdrop.dim, (s, v) => { s.backdrop.dim = v; }, '%');
+  const blurOpts = rangeField('cz-blur', 'Blur', LIMITS.blur, () => settings.backdrop.blur, (s, v) => { s.backdrop.blur = v; }, 'px');
+  const tintOpts = rangeField('cz-tint', 'Card tint (higher = easier to read)', LIMITS.tint, () => settings.backdrop.tint, (s, v) => { s.backdrop.tint = v; }, '%');
+  listeners.add(() => {
+    const pageOn = document.documentElement.getAttribute('data-pagebg') === 'on';
+    const cardOn = document.documentElement.getAttribute('data-cardbg') === 'on';
+    pageOpts.classList.toggle('hidden', !pageOn);
+    blurOpts.classList.toggle('hidden', !pageOn);
+    tintOpts.classList.toggle('hidden', !cardOn);
+  });
+  return section('Background',
+    h('p', { class: 'dim small cz-note' }, 'Photos stay on this device. They are resized before saving.'),
+    ...backdropPicker('page', 'Behind everything'), pageOpts, blurOpts,
+    ...backdropPicker('cards', 'Cards'), tintOpts);
+}
+
 let panel; let opener;
 
 function buildPanel() {
@@ -192,7 +321,7 @@ function buildPanel() {
     h('div', {}, h('h2', { id: 'czTitle' }, 'Customize'), h('p', { class: 'dim small' }, 'Changes apply instantly and are saved on this device.')),
     close),
   h('div', { class: 'cz-body' },
-    themeSection(), colorSection(), fontSection(), blockSection(), buttonSection(), bubbleSection()),
+    themeSection(), colorSection(), backgroundSection(), fontSection(), blockSection(), buttonSection(), bubbleSection()),
   h('footer', { class: 'cz-foot' },
     h('button', {
       type: 'button', class: 'btn-ghost warnBtn',

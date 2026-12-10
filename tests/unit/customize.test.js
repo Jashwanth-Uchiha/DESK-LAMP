@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   THEMES, FONTS, BUTTON_SHAPES, DEFAULTS, sanitize, mix, contrast, inkFor, resolveColors,
-  colorWarnings, buildAppearance, withTheme,
+  colorWarnings, buildAppearance, withTheme, BACKDROPS, isPhotoDataUrl, backdropCss,
 } from '../../src/lib/customize.js';
 
 describe('sanitize', () => {
@@ -109,6 +109,7 @@ describe('buildAppearance', () => {
     expect([vars['--r-lg'], vars['--r'], vars['--r-sm']]).toEqual(['12px', '8px', '6px']);
     expect(vars['--btn-r']).toBe(BUTTON_SHAPES.leaf.btn);
     expect(attrs).toEqual({
+      'data-pagebg': 'off', 'data-cardbg': 'off',
       'data-surface': 'outline', 'data-density': 'compact', 'data-glow': 'off', 'data-btn': 'outline', 'data-bubble': 'square',
     });
   });
@@ -127,5 +128,33 @@ describe('withTheme', () => {
     expect(s.theme).toBe('sunset');
     expect(s.colors).toEqual({});
     expect(s.buttons.shape).toBe('pill');
+  });
+});
+
+describe('backgrounds', () => {
+  const photo = `data:image/jpeg;base64,${'A'.repeat(400)}==`;
+  it('accepts only base64 jpeg/png/webp data URLs', () => {
+    expect(isPhotoDataUrl(photo)).toBe(true);
+    expect(isPhotoDataUrl('data:image/svg+xml;base64,AAAA')).toBe(false);
+    expect(isPhotoDataUrl('https://example.com/a.jpg')).toBe(false);
+    expect(isPhotoDataUrl('data:image/png;base64,AA");background:url(x')).toBe(false);
+    expect(isPhotoDataUrl(`data:image/png;base64,${'A'.repeat(3_000_000)}`)).toBe(false);
+    expect(isPhotoDataUrl(42)).toBe(false);
+  });
+  it('sanitizes backdrop settings', () => {
+    expect(sanitize({ backdrop: { page: 'dusk', cards: 'photo', dim: 500, blur: -4, tint: 'x' } }).backdrop)
+      .toEqual({ page: 'dusk', cards: 'photo', dim: 85, blur: 0, tint: DEFAULTS.backdrop.tint });
+    expect(sanitize({ backdrop: { page: 'url(evil)' } }).backdrop.page).toBe('none');
+  });
+  it('builds page and card backgrounds, falling back when the photo is missing', () => {
+    const { vars, attrs } = buildAppearance({ backdrop: { page: 'photo', cards: 'aurora', dim: 40, blur: 6, tint: 60 } }, { page: photo });
+    expect(vars['--page-bg']).toBe(`url("${photo}") center / cover no-repeat`);
+    expect(vars['--card-bg']).toBe(BACKDROPS.aurora.css);
+    expect([vars['--page-dim'], vars['--page-blur'], vars['--card-tint']]).toEqual(['40%', '6px', '60%']);
+    expect(attrs['data-pagebg']).toBe('on');
+    const none = buildAppearance({ backdrop: { page: 'photo' } }, {});
+    expect(none.attrs['data-pagebg']).toBe('off');
+    expect(none.vars['--page-bg']).toBe('none');
+    expect(backdropCss('photo', 'javascript:alert(1)')).toBeNull();
   });
 });

@@ -3,7 +3,9 @@
 
 import { ref, onValue, runTransaction } from 'firebase/database';
 import { $, $$, h, setMsg } from '../lib/dom.js';
-import { createCountdown, formatMMSS, parseSavedTimer, sandLevels } from '../lib/timer.js';
+import { createCountdown, formatMMSS, parseSavedTimer } from '../lib/timer.js';
+import { pickVisual } from '../lib/pomoVisuals.js';
+import { mountVisuals } from './pomoVisuals.js';
 import { localDayKey, lastNDays, streakStats, heatLevel, toWeeks } from '../lib/dates.js';
 import { dbErrorMessage } from '../lib/errors.js';
 import { unlockChime, playChime } from '../lib/chime.js';
@@ -14,14 +16,14 @@ export function mountPomodoro({ db, user }) {
   const resetBtn = $('#pomoReset');
   const label = $('#pomoLabel');
   const msg = $('#pomoMsg');
-  const glass = $('#pomoGlass');
-  const sandTop = $('#pomoSandTop');
-  const sandBottom = $('#pomoSandBottom');
-  const stream = $('#pomoStream');
+  const stage = $('#pomoStage');
+  const visualBtns = $$('.pomoVisuals button');
   const modes = $$('.pomoModes button');
   const streakPath = `userData/${user.uid}/streak`;
   // Saved on this device per user, so a refresh (or closing the tab) keeps the session going.
   const storeKey = `pomo:${user.uid}`;
+  const VISUAL_KEY = 'pomoVisual'; // a display preference, shared by everyone on this device
+  const visuals = mountVisuals(stage);
 
   let isFocus = true;
   const timer = createCountdown({ durationMs: 25 * 60 * 1000 });
@@ -40,30 +42,24 @@ export function mountPomodoro({ db, user }) {
     label.textContent = b.textContent;
   }
 
-  // Bulbs span y 20–120 (top) and 120–220 (bottom) in the SVG's coordinates.
-  function renderSand() {
-    const { top, bottom } = sandLevels(timer.progress());
-    const yt = 120 - top * 100;
-    sandTop.setAttribute('d', top > 0.002 ? `M30 ${yt}Q80 ${yt + Math.min(6, top * 30)} 130 ${yt}V120H30Z` : '');
-    const yb = 220 - bottom * 100;
-    const mound = Math.min(7, bottom * 40);
-    sandBottom.setAttribute('d', bottom > 0.002 ? `M30 ${yb + mound}Q80 ${yb - mound} 130 ${yb + mound}V220H30Z` : '');
-    stream.setAttribute('y2', String(bottom > 0.002 ? yb : 220));
-    glass.classList.toggle('running', timer.running && top > 0.002);
+  function setVisual(v, persist = true) {
+    const key = pickVisual(v);
+    stage.dataset.visual = key;
+    visualBtns.forEach((b) => b.setAttribute('aria-checked', String(b.dataset.visual === key)));
+    if (persist) { try { localStorage.setItem(VISUAL_KEY, key); } catch { /* ignore */ } }
   }
+  function onVisual(e) { setVisual(e.currentTarget.dataset.visual); }
 
   function render() {
     timeEl.textContent = formatMMSS(timer.remainingMs());
     startBtn.textContent = timer.running ? 'Pause' : 'Start';
     document.title = timer.running ? `${formatMMSS(timer.remainingMs())} · Desk Lamp` : 'Desk Lamp';
-    renderSand();
+    visuals.update({
+      progress: timer.progress(), durationMs: timer.durationMs, remainingMs: timer.remainingMs(), running: timer.running,
+    });
   }
 
-  /** Turn the glass over: snap upside down, then animate back upright. */
-  function flip() {
-    glass.classList.add('flip');
-    requestAnimationFrame(() => requestAnimationFrame(() => glass.classList.remove('flip')));
-  }
+  const flip = () => visuals.flip();
 
   /** `live`: it ran out while the page was open (play the chime), not while it was closed. */
   async function finish(live = true) {
@@ -123,6 +119,10 @@ export function mountPomodoro({ db, user }) {
   // A resumed timer starts without a click, so unlock audio on the first interaction anywhere.
   document.addEventListener('pointerdown', unlockChime, { once: true });
   document.addEventListener('keydown', unlockChime, { once: true });
+  let savedVisual = null;
+  try { savedVisual = localStorage.getItem(VISUAL_KEY); } catch { /* ignore */ }
+  setVisual(savedVisual, false);
+  visualBtns.forEach((b) => b.addEventListener('click', onVisual));
   startBtn.addEventListener('click', onStart);
   resetBtn.addEventListener('click', onReset);
   modes.forEach((b) => b.addEventListener('click', onMode));
@@ -141,6 +141,8 @@ export function mountPomodoro({ db, user }) {
     document.title = 'Desk Lamp';
     document.removeEventListener('pointerdown', unlockChime);
     document.removeEventListener('keydown', unlockChime);
+    visualBtns.forEach((b) => b.removeEventListener('click', onVisual));
+    visuals.destroy();
     startBtn.removeEventListener('click', onStart);
     resetBtn.removeEventListener('click', onReset);
     modes.forEach((b) => b.removeEventListener('click', onMode));
